@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth';
+import { api } from '../api';
+import { FeedbackLink } from './FeedbackLink';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { memberships, activeGroupId, setActiveGroupId } = useAuth();
@@ -32,6 +34,9 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
       </header>
       <main>{children}</main>
+      <footer className="muted" style={{ textAlign: 'center', padding: '24px 0 96px', fontSize: '0.8rem' }}>
+        <FeedbackLink send={(b) => api<{ id: string }>('/v1/feedback', { method: 'POST', body: JSON.stringify(b) })} />
+      </footer>
       <nav className="bottom-nav" aria-label="Primary">
         <NavLink to="/app/today" className={({ isActive }) => (isActive ? 'active' : undefined)}>
           <span className="nav-icon" aria-hidden>

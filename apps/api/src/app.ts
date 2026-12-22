@@ -13,6 +13,7 @@ import * as completions from './services/completions.js';
 import * as away from './services/away.js';
 import * as notifications from './services/notifications.js';
 import { recommendedWeeklyTarget } from '@accountabilabuddy/shared';
+import { FeedbackInputError, webSubmit } from './apphubFeedback.js';
 
 export function createApp(store: Store, config: AppConfig) {
   const app = new Hono<{ Variables: AppVariables }>();
@@ -93,6 +94,23 @@ export function createApp(store: Store, config: AppConfig) {
         lastUsedAt: membership.lastUsedAt,
       })),
     });
+  });
+
+  // The footer's "Report a problem or idea" → App Hub feedback (this account's apphub-feedback table + bucket,
+  // made by App Hub's StackSet). The reporter is the signed-in member (access tokens carry no email: use the profile).
+  v1.post('/feedback', async (c) => {
+    const user = await users.ensureUser(store, c.get('user'));
+    const body = await c.req.json().catch(() => ({}));
+    try {
+      const id = await webSubmit({ app: 'accountabilabuddy', body, email: user.email || undefined });
+      console.log(JSON.stringify({ event: 'feedback_logged', id, requestId: c.get('requestId') }));
+      return c.json({ id }, 201);
+    } catch (e) {
+      if (e instanceof FeedbackInputError) {
+        return c.json({ code: 'bad_request', message: e.message, requestId: c.get('requestId') }, 400);
+      }
+      throw e;
+    }
   });
 
   v1.patch('/me', async (c) => {
