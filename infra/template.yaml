@@ -44,7 +44,7 @@ Conditions:
 
 Globals:
   Function:
-    Runtime: nodejs22.x
+    Runtime: nodejs26.x
     Timeout: 15
     MemorySize: 512
     Architectures: [arm64]
