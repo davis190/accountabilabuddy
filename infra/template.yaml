@@ -289,6 +289,7 @@ Resources:
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
+      LambdaConfig: { PreTokenGeneration: !GetAtt SignInActivityFunction.Arn }
       UserPoolName: !Sub accountabilabuddy-${Environment}
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
@@ -302,6 +303,71 @@ Resources:
       Policies:
         PasswordPolicy:
           MinimumLength: 12
+
+  # App Hub Activity: sign-in → "login", token refresh → "session" (email + app id only). Never blocks a sign-in.
+  # A plain Lambda (not Serverless): the Globals reference the user pool, which would make a cycle with its trigger.
+  SignInActivityRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: apphub-events
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: events:PutEvents
+                Resource: !Sub arn:aws:events:${AWS::Region}:*:event-bus/apphub-usage
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/apphub/usage_bus
+
+  SignInActivityFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub accountabilabuddy-${Environment}-signin-activity
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 4
+      Role: !GetAtt SignInActivityRole.Arn
+      Environment: { Variables: { APPHUB_APP: accountabilabuddy } }
+      Code:
+        ZipFile: |
+          import json, os
+          import boto3
+          from botocore.config import Config
+          SIGN_IN = {"TokenGeneration_HostedAuth", "TokenGeneration_Authentication", "TokenGeneration_NewPasswordChallenge", "TokenGeneration_AuthenticateDevice"}
+          CFG = Config(connect_timeout=1, read_timeout=1, retries={"max_attempts": 1})
+          BUS = []
+          def handler(event, _context):
+              # App Hub sign-in activity (app-hub clients/python/apphub_signin.py, inline): email + app id only; never blocks a sign-in
+              try:
+                  src = event.get("triggerSource", "")
+                  action = "login" if src in SIGN_IN else "session" if src == "TokenGeneration_RefreshTokens" else None
+                  if action:
+                      if not BUS:
+                          BUS.append(boto3.client("ssm", config=CFG).get_parameter(Name="/apphub/usage_bus")["Parameter"]["Value"])
+                      email = ((event.get("request") or {}).get("userAttributes") or {}).get("email")
+                      detail = {"v": 1, "app": os.environ["APPHUB_APP"], "user": {"email": email} if email else {}, "action": action}
+                      boto3.client("events", region_name="us-east-1", config=CFG).put_events(Entries=[{"Source": "apphub.usage",
+                          "DetailType": "app.event", "Detail": json.dumps(detail), "EventBusName": BUS[0]}])
+              except Exception as e:
+                  print(json.dumps({"apphub_signin": "skipped", "error": type(e).__name__}))
+              return event
+
+  SignInActivityPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt SignInActivityFunction.Arn
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
 
   UserPoolDomain:
     Type: AWS::Cognito::UserPoolDomain
