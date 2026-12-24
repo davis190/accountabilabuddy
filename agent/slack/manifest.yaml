@@ -12,13 +12,14 @@ features:
     - command: /buddy
       url: REQUEST_URL
       description: Link your Accountabilabuddy account, check in now, pause
-      usage_hint: "link 123456 | checkin | recap | pause | resume | status | unlink | help"
+      usage_hint: "link 123456 | checkin | recap | pause | resume | status | feedback <text> | unlink | help"
       should_escape: false
 oauth_config:
   scopes:
     bot:
       - chat:write          # check-ins, replies, recaps
       - commands            # /buddy
+      - files:read          # screenshots attached to "log this bug" messages
       - groups:history      # read members' replies in their own private channel
       - groups:read
       - groups:write        # create #buddy-<name> and invite the member

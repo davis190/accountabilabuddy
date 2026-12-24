@@ -742,10 +742,17 @@ Resources:
           APP_API_FUNCTION: !Ref AgentApiFunction
           AGENT_RUNTIME_ARN: !GetAtt AgentRuntime.AgentRuntimeArn
           APP_ORIGIN: !Ref AppOrigin
+          APPHUB_FEEDBACK_BUCKET: !Sub apphub-feedback-${AWS::AccountId}
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref AgentEventsTable }
         - LambdaInvokePolicy: { FunctionName: !Ref AgentApiFunction }
         - Statement:
+            - Effect: Allow # App Hub feedback: "log this bug" in Slack (feedback_log.py; store made by App Hub's StackSet)
+              Action: dynamodb:PutItem
+              Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/apphub-feedback
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub arn:aws:s3:::apphub-feedback-${AWS::AccountId}/accountabilabuddy/*
             - Effect: Allow
               Action: ssm:GetParameter
               Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*

@@ -17,7 +17,7 @@ import time
 import boto3
 from botocore.config import Config
 
-from abbagent import appapi, state
+from abbagent import appapi, feedback_log, state
 from abbagent.settings import get_settings, load_config
 from abbagent.slack import api as slack
 from abbagent.slack import blocks as bk
@@ -26,7 +26,8 @@ log = logging.getLogger()
 log.setLevel(logging.INFO)
 
 HELP = ("*/buddy* commands: `link <code>` (from Settings → Slack check-ins) · `checkin` (ask me now) · `recap` · "
-        "`pause` / `resume` · `status` · `unlink` · `help`. Or just talk to me in your channel.")
+        "`pause` / `resume` · `status` · `feedback <bug or idea>` · `unlink` · `help`. Or just talk to me in your "
+        "channel. To report a bug or idea there, start with “log this bug:” or “log an idea:” (screenshots welcome).")
 
 
 class NotAllowed(Exception):
@@ -67,6 +68,8 @@ def member_for(msg: dict) -> dict:
 
 def handle_turn(msg: dict) -> None:
     who = member_for(msg)
+    if feedback_log.handle_turn(msg, who):     # "log this bug: …" → App Hub feedback, no model
+        return
     root = msg.get("thread_ts") or msg["ts"]
     channel = msg["channel"]
     limits = load_config("app")["limits"]
@@ -169,7 +172,8 @@ def handle_slash(msg: dict) -> None:
             slack.post(channel, f"Hi {name}! :wave: This is your private check-in channel. I'll ask about your goals once a "
                                 f"day at {link['checkInLocalTime']} and post a recap Monday mornings. Talk to me here any time: "
                                 "“ran 4.2 miles”, “I'll lift Thursday”, “skip stretching this week”, “how am I doing on miles?”. "
-                                "Change the time or pause in the app's Settings, or `/buddy pause`.")
+                                "Change the time or pause in the app's Settings, or `/buddy pause`. Found a bug or have an idea? "
+                                "Start a message with “log this bug:” or “log an idea:”.")
         reply(f"Linked as {name}. Your check-ins are in <#{channel}>.")
         return
     try:
@@ -194,6 +198,17 @@ def handle_slash(msg: dict) -> None:
             reply("Nothing to ask about right now — everything due today is done, planned for later, or snoozed.")
     elif cmd == "recap":
         post_recap(uid, who["link"]["channelId"], None)
+    elif cmd in ("feedback", "bug", "idea"):
+        text = " ".join(args).strip()
+        if not text:
+            reply("Say what the bug or idea is: `/buddy feedback the chart is blank on my phone`")
+            return
+        try:
+            fid = feedback_log.from_command(text, msg, who)
+            reply(f":memo: Logged as *{fid}*. Thanks!")
+        except Exception:
+            log.exception("feedback log failed")
+            reply(":warning: I couldn't log that just now. Try again in a minute.")
     else:
         reply(HELP)
 

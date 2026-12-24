@@ -15,6 +15,9 @@ Scheduler (TS, 15 min) ─► check-in / recap jobs ─┘   tools ─► agentH
   own linked channel is answered. The model never sees or picks a user id.
 - No goal logic in Python: tools are thin calls to `apps/api/src/agentHandler.ts`, whose errors go back to the
   model verbatim. Away is never set by the model: it proposes, the member taps Confirm.
+- Bugs and ideas: "log this bug: …" / "log an idea: …" in a member's channel, or `/buddy feedback <text>`, go
+  straight to App Hub feedback (`feedback_log.py`, vendored `apphub_feedback.py` from app-hub; keep in sync), no
+  model. In a thread the whole thread and its files are kept.
 - Amounts: the model must pass a number the member typed (`amount_problem` in `agent/tools.py`): no unit
   conversion, no sums.
 - Config: `src/abbagent/config/models.yaml` (model per role, prices, fallback), `config/app.yaml` (limits).

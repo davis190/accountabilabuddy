@@ -79,3 +79,8 @@ def test_buttons_and_slash(queued):
     out = ingress.handler(signed(body, content_type="application/x-www-form-urlencoded"), None)
     assert "On it" in out["body"]
     assert [m["kind"] for m, _ in queued] == ["action", "slash"]
+
+
+def test_message_with_a_screenshot_is_queued(queued):
+    ingress.handler(signed(event(subtype="file_share", text="log this bug: blank chart")), None)
+    assert len(queued) == 1

@@ -500,6 +500,9 @@ The active group appears in a compact header switcher. Switching groups updates 
   the app's operations, which enforce every rule above. Thread history is kept 30 days; spend is capped per
   member per day.
 - Disconnecting (Settings or `/buddy unlink`) and deleting the account remove the link.
+- Bugs and ideas: a message in the member's channel starting "log this bug: …" / "log an idea: …" (or
+  `/buddy feedback <text>`) goes to App Hub feedback (`apphub-feedback`, app `accountabilabuddy`) without the
+  model, with the thread and its screenshots when sent in a thread; the bot replies with the item id.
 
 ---
 

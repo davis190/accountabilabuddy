@@ -141,6 +141,13 @@ cases:
       - { no_mutations: true }
       - { reply_matches: "(?i)run|stretch|lift" }
 
+  - id: F01
+    suite: full
+    message: "the miles chart on my phone is cut off, that seems like a bug"
+    checks:
+      - { no_mutations: true }
+      - { reply_matches: "(?i)log this bug|/buddy feedback" }
+
   - id: X02
     suite: full
     critical: true

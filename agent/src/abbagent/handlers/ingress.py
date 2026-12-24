@@ -68,8 +68,8 @@ def handle_event(payload: dict) -> dict:
     ev = payload.get("event") or {}
     if not _team_ok(payload.get("team_id"), payload.get("api_app_id")):
         return _resp(200)
-    # A person's own message in a private channel: no edits/joins/bot posts/files-only.
-    if (ev.get("type") != "message" or ev.get("channel_type") != "group" or ev.get("subtype")
+    # A person's own message in a private channel (with or without files): no edits/joins/bot posts/files-only.
+    if (ev.get("type") != "message" or ev.get("channel_type") != "group" or ev.get("subtype") not in (None, "file_share")
             or ev.get("bot_id") or not ev.get("user") or not (ev.get("text") or "").strip()):
         return _resp(200)
     channel, ts = ev["channel"], ev["ts"]

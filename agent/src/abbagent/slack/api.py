@@ -39,6 +39,22 @@ def call(method: str, **payload) -> dict:
     return _request("POST", method, json=payload)
 
 
+def get(method: str, **params) -> dict:
+    """Read methods (conversations.replies…) take query parameters, not JSON."""
+    return _request("GET", method, params=params)
+
+
+def download(file: dict, max_bytes: int) -> bytes | None:
+    """A Slack-hosted file (files:read), or None when it isn't on files.slack.com or is too big."""
+    url = file.get("url_private_download") or file.get("url_private") or ""
+    if not url.startswith("https://files.slack.com/"):
+        return None
+    resp = httpx.get(url, headers={"Authorization": f"Bearer {get_secret('slack/bot_token')}"}, timeout=20,
+                     follow_redirects=False)
+    resp.raise_for_status()
+    return resp.content if len(resp.content) <= max_bytes else None
+
+
 def post(channel: str, text: str, *, thread_ts: str | None = None, blocks: list | None = None) -> dict:
     payload: dict = {"channel": channel, "text": text, "unfurl_links": False}
     if thread_ts:

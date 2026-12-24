@@ -115,3 +115,46 @@ def test_scheduled_checkin_posts_buttons_and_notes_thread(app, fslack):
     app.results["checkin"] = lambda a: {"due": False}
     worker.handler(sqs_event({"kind": "checkin", "key": "k2", "userId": "u1", "channelId": "G1", "date": "2026-12-25"}), None)
     assert len(fslack.posts()) == 1
+
+
+def test_log_this_bug_goes_to_app_hub_not_the_model(app, fslack, monkeypatch):
+    from abbagent import apphub_feedback
+    from abbagent.slack import api as slack_api
+
+    monkeypatch.setattr(worker, "invoke_agent", lambda *a: (_ for _ in ()).throw(AssertionError("no model")))
+    logged = []
+    monkeypatch.setattr(apphub_feedback, "log", lambda **kw: logged.append(kw) or "FB-ABC234")
+    thread = [{"user": "U1", "text": "the miles chart is blank", "ts": "1.0",
+               "files": [{"name": "shot.png", "mimetype": "image/png", "url_private": "https://files.slack.com/x"}]},
+              {"user": "U1", "text": "log this bug: chart blank on iPhone", "ts": "1.5"}]
+    monkeypatch.setattr(slack_api, "get", lambda method, **p: {"messages": thread})
+    monkeypatch.setattr(slack_api, "download", lambda f, n: b"png")
+    worker.handler(sqs_event(turn(text="log this bug: chart blank on iPhone", thread_ts="1.0", ts="1.5")), None)
+    assert len(logged) == 1
+    item = logged[0]
+    assert item["app"] == "accountabilabuddy" and item["text"] == "chart blank on iPhone" and item["source"] == "slack"
+    assert item["reporter"]["slack"] == "U1" and len(item["context"]["messages"]) == 2
+    assert item["files"] == [("shot.png", b"png", "image/png")]
+    assert "FB-ABC234" in fslack.posts()[-1]["text"]
+
+
+def test_log_a_run_is_not_feedback(app, fslack, monkeypatch):
+    calls = []
+    monkeypatch.setattr(worker, "invoke_agent", lambda p, s: calls.append(p) or {"text": "ok", "actions": []})
+    worker.handler(sqs_event(turn(text="log 4 miles for today")), None)
+    worker.handler(sqs_event(turn(text="log my run", ts="6.6")), None)
+    assert len(calls) == 2
+
+
+def test_slash_feedback(app, fslack, monkeypatch):
+    from abbagent import apphub_feedback
+
+    logged = []
+    monkeypatch.setattr(apphub_feedback, "log", lambda **kw: logged.append(kw) or "FB-XYZ789")
+    worker.handler(sqs_event({"kind": "slash", "key": "s9", "team": "T1", "user": "U1", "channel": "C1",
+                              "text": "feedback add a streak badge", "response_url": "https://x"}), None)
+    assert logged[0]["text"] == "add a streak badge" and logged[0]["app"] == "accountabilabuddy"
+    assert "FB-XYZ789" in fslack.responses[-1]
+    worker.handler(sqs_event({"kind": "slash", "key": "s10", "team": "T1", "user": "U1", "channel": "C1",
+                              "text": "feedback", "response_url": "https://x"}), None)
+    assert len(logged) == 1 and "Say what" in fslack.responses[-1]
