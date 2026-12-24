@@ -95,6 +95,7 @@ Resources:
                   - sqs:*
                   - ses:*
                   - bedrock-agentcore:*
+                  - logs:*                 # stack log groups: retention, tags, delete
                   - xray:PutTraceSegments
                   - xray:PutTelemetryRecords
                   - cloudwatch:PutMetricAlarm
