@@ -7,12 +7,16 @@ phases:
       # Never reuse a prior node_modules; artifact zips break .bin symlinks (tsc → ../lib/tsc.js).
       - rm -rf node_modules
       - npm ci --ignore-scripts --include=dev
+      - pip install --quiet uv
   build:
     commands:
       - npm run build
       - chmod +x scripts/package-lambda.sh
       - ./scripts/package-lambda.sh
       - find .aws-sam/lambda-bundle -type f | sort | sha256sum > .aws-sam/checksums.txt || true
+      # Slack agent: Lambda deps layer (agent/.build/layer) + AgentCore Runtime zip (agent/.build/agent.zip)
+      - bash agent/scripts/build_layer.sh
+      - bash agent/scripts/build_agent.sh
 artifacts:
   files:
     - '**/*'

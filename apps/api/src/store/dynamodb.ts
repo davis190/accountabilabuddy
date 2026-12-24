@@ -16,6 +16,8 @@ import {
   PutCommand,
   DeleteCommand,
   QueryCommand,
+  ScanCommand,
+  TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import {
   completionSortKey,
@@ -26,10 +28,15 @@ import {
   type AwayDay,
   type Completion,
   type Goal,
+  type GoalPlan,
+  type GoalSnooze,
   type Group,
   type Invitation,
   type Membership,
   type NotificationDelivery,
+  type QuantityEntry,
+  type SlackLink,
+  type SlackLinkCode,
   type User,
   type Weekday,
   type WeeklySnapshot,
@@ -46,6 +53,9 @@ export interface DynamoTableNames {
   invitations: string;
   notificationDeliveries: string;
   awayDays: string;
+  quantityEntries: string;
+  /** Single table: plans, snoozes, Slack links and link codes (pk/sk). */
+  agent: string;
 }
 
 export function tablesFromEnv(env: NodeJS.ProcessEnv = process.env): DynamoTableNames {
@@ -60,6 +70,8 @@ export function tablesFromEnv(env: NodeJS.ProcessEnv = process.env): DynamoTable
     notificationDeliveries:
       env.NOTIFICATION_DELIVERIES_TABLE ?? `${env.TABLE_PREFIX}-notification-deliveries`,
     awayDays: env.AWAY_DAYS_TABLE ?? `${env.TABLE_PREFIX}-away-days`,
+    quantityEntries: env.QUANTITY_ENTRIES_TABLE ?? `${env.TABLE_PREFIX}-quantity-entries`,
+    agent: env.AGENT_TABLE ?? `${env.TABLE_PREFIX}-agent`,
   };
 }
 
@@ -414,5 +426,204 @@ export class DynamoDbStore implements Store {
       }
       throw e;
     }
+  }
+
+  // ── Quantity entries: pk groupUserGoal, sk entryId (starts with localDate) ──
+  private gug(groupId: string, userId: string, goalId: string): string {
+    return `${groupId}#${userId}#${goalId}`;
+  }
+
+  async putQuantityEntry(entry: QuantityEntry): Promise<void> {
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.tables.quantityEntries,
+        Item: { ...entry, groupUserGoal: this.gug(entry.groupId, entry.userId, entry.goalId) },
+      }),
+    );
+  }
+
+  async getQuantityEntry(groupId: string, userId: string, goalId: string, entryId: string) {
+    const res = await this.doc.send(
+      new GetCommand({
+        TableName: this.tables.quantityEntries,
+        Key: { groupUserGoal: this.gug(groupId, userId, goalId), entryId },
+      }),
+    );
+    return (res.Item as QuantityEntry) ?? null;
+  }
+
+  async deleteQuantityEntry(groupId: string, userId: string, goalId: string, entryId: string) {
+    await this.doc.send(
+      new DeleteCommand({
+        TableName: this.tables.quantityEntries,
+        Key: { groupUserGoal: this.gug(groupId, userId, goalId), entryId },
+      }),
+    );
+  }
+
+  async listQuantityEntries(groupId: string, userId: string, goalId: string, from: string, to: string) {
+    const items: QuantityEntry[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const res = await this.doc.send(
+        new QueryCommand({
+          TableName: this.tables.quantityEntries,
+          KeyConditionExpression: 'groupUserGoal = :k AND entryId BETWEEN :from AND :to',
+          ExpressionAttributeValues: { ':k': this.gug(groupId, userId, goalId), ':from': from, ':to': `${to}~` },
+          ExclusiveStartKey: start,
+        }),
+      );
+      items.push(...((res.Items as QuantityEntry[]) ?? []));
+      start = res.LastEvaluatedKey;
+    } while (start);
+    return items;
+  }
+
+  // ── Agent single table ──
+  private async agentGet<T>(pk: string, sk: string): Promise<T | null> {
+    const res = await this.doc.send(new GetCommand({ TableName: this.tables.agent, Key: { pk, sk } }));
+    return (res.Item as T) ?? null;
+  }
+
+  private async agentQuery<T>(pk: string, prefix: string): Promise<T[]> {
+    const res = await this.doc.send(
+      new QueryCommand({
+        TableName: this.tables.agent,
+        KeyConditionExpression: 'pk = :p AND begins_with(sk, :s)',
+        ExpressionAttributeValues: { ':p': pk, ':s': prefix },
+      }),
+    );
+    return (res.Items as T[]) ?? [];
+  }
+
+  async putGoalPlan(plan: GoalPlan): Promise<void> {
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.tables.agent,
+        Item: { ...plan, pk: `USER#${plan.userId}`, sk: `PLAN#${plan.weekStartDate}#${plan.groupId}#${plan.goalId}` },
+      }),
+    );
+  }
+
+  async deleteGoalPlan(userId: string, weekStartDate: string, groupId: string, goalId: string) {
+    await this.doc.send(
+      new DeleteCommand({
+        TableName: this.tables.agent,
+        Key: { pk: `USER#${userId}`, sk: `PLAN#${weekStartDate}#${groupId}#${goalId}` },
+      }),
+    );
+  }
+
+  async listGoalPlans(userId: string, weekStartDate: string) {
+    return this.agentQuery<GoalPlan>(`USER#${userId}`, `PLAN#${weekStartDate}#`);
+  }
+
+  async putGoalSnooze(snooze: GoalSnooze): Promise<void> {
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.tables.agent,
+        Item: { ...snooze, pk: `USER#${snooze.userId}`, sk: `SNOOZE#${snooze.groupId}#${snooze.goalId}` },
+      }),
+    );
+  }
+
+  async deleteGoalSnooze(userId: string, groupId: string, goalId: string) {
+    await this.doc.send(
+      new DeleteCommand({ TableName: this.tables.agent, Key: { pk: `USER#${userId}`, sk: `SNOOZE#${groupId}#${goalId}` } }),
+    );
+  }
+
+  async listGoalSnoozes(userId: string) {
+    return this.agentQuery<GoalSnooze>(`USER#${userId}`, 'SNOOZE#');
+  }
+
+  async getSlackLink(userId: string) {
+    return this.agentGet<SlackLink>(`USER#${userId}`, 'SLACK');
+  }
+
+  async getSlackLinkBySlackUser(teamId: string, slackUserId: string) {
+    const ref = await this.agentGet<{ userId: string }>(`SLACKUSER#${teamId}#${slackUserId}`, 'LINK');
+    return ref ? this.getSlackLink(ref.userId) : null;
+  }
+
+  async putSlackLink(link: SlackLink): Promise<void> {
+    await this.doc.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          { Put: { TableName: this.tables.agent, Item: { ...link, pk: `USER#${link.userId}`, sk: 'SLACK' } } },
+          {
+            Put: {
+              TableName: this.tables.agent,
+              Item: { pk: `SLACKUSER#${link.teamId}#${link.slackUserId}`, sk: 'LINK', userId: link.userId },
+            },
+          },
+        ],
+      }),
+    );
+  }
+
+  async deleteSlackLink(link: SlackLink): Promise<void> {
+    await this.doc.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          { Delete: { TableName: this.tables.agent, Key: { pk: `USER#${link.userId}`, sk: 'SLACK' } } },
+          { Delete: { TableName: this.tables.agent, Key: { pk: `SLACKUSER#${link.teamId}#${link.slackUserId}`, sk: 'LINK' } } },
+        ],
+      }),
+    );
+  }
+
+  async listSlackLinks() {
+    const out: SlackLink[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const res = await this.doc.send(
+        new ScanCommand({
+          TableName: this.tables.agent,
+          FilterExpression: 'sk = :s',
+          ExpressionAttributeValues: { ':s': 'SLACK' },
+          ExclusiveStartKey: start,
+        }),
+      );
+      out.push(...((res.Items as SlackLink[]) ?? []));
+      start = res.LastEvaluatedKey;
+    } while (start);
+    return out;
+  }
+
+  async putSlackLinkCode(code: SlackLinkCode): Promise<void> {
+    await this.doc.send(
+      new PutCommand({ TableName: this.tables.agent, Item: { ...code, pk: `LINKCODE#${code.codeHash}`, sk: 'CODE' } }),
+    );
+  }
+
+  async takeSlackLinkCode(codeHash: string) {
+    const res = await this.doc.send(
+      new DeleteCommand({
+        TableName: this.tables.agent,
+        Key: { pk: `LINKCODE#${codeHash}`, sk: 'CODE' },
+        ReturnValues: 'ALL_OLD',
+      }),
+    );
+    return (res.Attributes as SlackLinkCode) ?? null;
+  }
+
+  async listAllActiveMemberships() {
+    const out: Membership[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const res = await this.doc.send(
+        new ScanCommand({
+          TableName: this.tables.memberships,
+          FilterExpression: '#s = :a',
+          ExpressionAttributeNames: { '#s': 'status' },
+          ExpressionAttributeValues: { ':a': 'active' },
+          ExclusiveStartKey: start,
+        }),
+      );
+      out.push(...((res.Items as Membership[]) ?? []));
+      start = res.LastEvaluatedKey;
+    } while (start);
+    return out;
   }
 }

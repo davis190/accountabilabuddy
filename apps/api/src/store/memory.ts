@@ -7,10 +7,15 @@ import {
   type AwayDay,
   type Completion,
   type Goal,
+  type GoalPlan,
+  type GoalSnooze,
   type Group,
   type Invitation,
   type Membership,
   type NotificationDelivery,
+  type QuantityEntry,
+  type SlackLink,
+  type SlackLinkCode,
   type User,
   type Weekday,
   type WeeklySnapshot,
@@ -28,6 +33,11 @@ export class MemoryStore implements Store {
   invitationsByHash = new Map<string, string>();
   deliveries = new Map<string, NotificationDelivery>();
   awayDays = new Map<string, AwayDay>();
+  entries = new Map<string, QuantityEntry>();
+  plans = new Map<string, GoalPlan>();
+  snoozes = new Map<string, GoalSnooze>();
+  slackLinks = new Map<string, SlackLink>();
+  slackCodes = new Map<string, SlackLinkCode>();
 
   async reset(): Promise<void> {
     this.users.clear();
@@ -40,6 +50,11 @@ export class MemoryStore implements Store {
     this.invitationsByHash.clear();
     this.deliveries.clear();
     this.awayDays.clear();
+    this.entries.clear();
+    this.plans.clear();
+    this.snoozes.clear();
+    this.slackLinks.clear();
+    this.slackCodes.clear();
   }
 
   private awayKey(userId: string, localDate: string): string {
@@ -278,5 +293,92 @@ export class MemoryStore implements Store {
     }
     this.deliveries.set(key, delivery);
     return { created: true };
+  }
+
+  private entryKey(groupId: string, userId: string, goalId: string, entryId: string): string {
+    return `${groupId}#${userId}#${goalId}#${entryId}`;
+  }
+
+  async putQuantityEntry(entry: QuantityEntry): Promise<void> {
+    this.entries.set(this.entryKey(entry.groupId, entry.userId, entry.goalId, entry.entryId), entry);
+  }
+
+  async getQuantityEntry(groupId: string, userId: string, goalId: string, entryId: string) {
+    return this.entries.get(this.entryKey(groupId, userId, goalId, entryId)) ?? null;
+  }
+
+  async deleteQuantityEntry(groupId: string, userId: string, goalId: string, entryId: string) {
+    this.entries.delete(this.entryKey(groupId, userId, goalId, entryId));
+  }
+
+  async listQuantityEntries(groupId: string, userId: string, goalId: string, from: string, to: string) {
+    return [...this.entries.values()]
+      .filter(
+        (e) =>
+          e.groupId === groupId &&
+          e.userId === userId &&
+          e.goalId === goalId &&
+          e.localDate >= from &&
+          e.localDate <= to,
+      )
+      .sort((a, b) => a.entryId.localeCompare(b.entryId));
+  }
+
+  async putGoalPlan(plan: GoalPlan): Promise<void> {
+    this.plans.set(`${plan.userId}#${plan.weekStartDate}#${plan.groupId}#${plan.goalId}`, plan);
+  }
+
+  async deleteGoalPlan(userId: string, weekStartDate: string, groupId: string, goalId: string) {
+    this.plans.delete(`${userId}#${weekStartDate}#${groupId}#${goalId}`);
+  }
+
+  async listGoalPlans(userId: string, weekStartDate: string) {
+    return [...this.plans.values()].filter((p) => p.userId === userId && p.weekStartDate === weekStartDate);
+  }
+
+  async putGoalSnooze(snooze: GoalSnooze): Promise<void> {
+    this.snoozes.set(`${snooze.userId}#${snooze.groupId}#${snooze.goalId}`, snooze);
+  }
+
+  async deleteGoalSnooze(userId: string, groupId: string, goalId: string) {
+    this.snoozes.delete(`${userId}#${groupId}#${goalId}`);
+  }
+
+  async listGoalSnoozes(userId: string) {
+    return [...this.snoozes.values()].filter((s) => s.userId === userId);
+  }
+
+  async getSlackLink(userId: string) {
+    return this.slackLinks.get(userId) ?? null;
+  }
+
+  async getSlackLinkBySlackUser(teamId: string, slackUserId: string) {
+    return [...this.slackLinks.values()].find((l) => l.teamId === teamId && l.slackUserId === slackUserId) ?? null;
+  }
+
+  async putSlackLink(link: SlackLink): Promise<void> {
+    this.slackLinks.set(link.userId, link);
+  }
+
+  async deleteSlackLink(link: SlackLink): Promise<void> {
+    this.slackLinks.delete(link.userId);
+  }
+
+  async listSlackLinks() {
+    return [...this.slackLinks.values()];
+  }
+
+  async putSlackLinkCode(code: SlackLinkCode): Promise<void> {
+    this.slackCodes.set(code.codeHash, code);
+  }
+
+  async takeSlackLinkCode(codeHash: string) {
+    const code = this.slackCodes.get(codeHash) ?? null;
+    this.slackCodes.delete(codeHash);
+    return code;
+  }
+
+  async listAllActiveMemberships() {
+    return [...this.memberships.values()].filter((m) => m.status === 'active');
   }
 }

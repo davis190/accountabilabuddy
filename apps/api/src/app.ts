@@ -12,6 +12,9 @@ import * as goals from './services/goals.js';
 import * as completions from './services/completions.js';
 import * as away from './services/away.js';
 import * as notifications from './services/notifications.js';
+import * as quantity from './services/quantity.js';
+import * as agent from './services/agent.js';
+import { slackEnabled } from './slackFlag.js';
 import { recommendedWeeklyTarget } from '@accountabilabuddy/shared';
 import { FeedbackInputError, webSubmit } from './apphubFeedback.js';
 
@@ -130,6 +133,41 @@ export function createApp(store: Store, config: AppConfig) {
     await users.ensureUser(store, c.get('user'));
     const result = await away.unmarkAway(store, c.get('user').userId, c.req.param('localDate'));
     return c.json(result);
+  });
+
+  v1.get('/me/slack', async (c) => {
+    await users.ensureUser(store, c.get('user'));
+    const link = await store.getSlackLink(c.get('user').userId);
+    return c.json({
+      enabled: await slackEnabled(config),
+      linked: Boolean(link),
+      link: link
+        ? {
+            checkInEnabled: link.checkInEnabled,
+            checkInLocalTime: link.checkInLocalTime,
+            weeklyRecapEnabled: link.weeklyRecapEnabled,
+            paused: link.paused,
+            channelId: link.channelId,
+          }
+        : undefined,
+    });
+  });
+
+  v1.post('/me/slack/link-code', async (c) => {
+    if (!(await slackEnabled(config))) throw new AppError(404, 'not_found', 'Slack is not set up');
+    await users.ensureUser(store, c.get('user'));
+    return c.json(await agent.createLinkCode(store, c.get('user').userId), 201);
+  });
+
+  v1.patch('/me/slack', async (c) => {
+    const body = await c.req.json();
+    const { link } = await agent.updateSlackPrefs(store, c.get('user').userId, body);
+    return c.json({ linked: true, link });
+  });
+
+  v1.delete('/me/slack', async (c) => {
+    const result = await agent.unlinkSlack(store, c.get('user').userId);
+    return c.json({ unlinked: result.unlinked });
   });
 
   v1.delete('/me', async (c) => {
@@ -326,12 +364,61 @@ export function createApp(store: Store, config: AppConfig) {
   });
 
   v1.delete('/groups/:groupId/completions/:localDate/:goalId', async (c) => {
-    const result = await completions.deleteCompletion(
+    // Unchecking a quantity goal's day also removes that day's amounts (the web confirms first).
+    const result = await quantity.uncheckWithEntries(
       store,
       c.req.param('groupId'),
       c.get('user').userId,
       c.req.param('localDate'),
       c.req.param('goalId'),
+    );
+    return c.json(result);
+  });
+
+  v1.post('/groups/:groupId/goals/:goalId/entries', async (c) => {
+    const body = await c.req.json();
+    const result = await quantity.logEntry(
+      store,
+      c.req.param('groupId'),
+      c.get('user').userId,
+      c.req.param('goalId'),
+      body,
+    );
+    return c.json(result, 201);
+  });
+
+  v1.patch('/groups/:groupId/goals/:goalId/entries/:entryId', async (c) => {
+    const body = await c.req.json();
+    const result = await quantity.updateEntry(
+      store,
+      c.req.param('groupId'),
+      c.get('user').userId,
+      c.req.param('goalId'),
+      c.req.param('entryId'),
+      body,
+    );
+    return c.json(result);
+  });
+
+  v1.delete('/groups/:groupId/goals/:goalId/entries/:entryId', async (c) => {
+    const result = await quantity.deleteEntry(
+      store,
+      c.req.param('groupId'),
+      c.get('user').userId,
+      c.req.param('goalId'),
+      c.req.param('entryId'),
+    );
+    return c.json(result);
+  });
+
+  v1.get('/groups/:groupId/members/:userId/goals/:goalId', async (c) => {
+    const result = await quantity.getGoalDetail(
+      store,
+      c.req.param('groupId'),
+      c.get('user').userId,
+      c.req.param('userId'),
+      c.req.param('goalId'),
+      c.req.query('asOf'),
     );
     return c.json(result);
   });

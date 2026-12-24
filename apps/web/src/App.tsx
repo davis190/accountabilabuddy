@@ -10,6 +10,7 @@ import { WeekPage } from './pages/WeekPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { JoinPage } from './pages/JoinPage';
+import { GoalPage } from './pages/GoalPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { ready, user } = useAuth();
@@ -55,6 +56,7 @@ export function App() {
                   <Route path="today" element={<TodayPage />} />
                   <Route path="week" element={<WeekPage />} />
                   <Route path="history" element={<HistoryPage />} />
+                  <Route path="goal/:userId/:goalId" element={<GoalPage />} />
                   <Route path="settings" element={<SettingsPage />} />
                   <Route path="*" element={<Navigate to="today" replace />} />
                 </Routes>

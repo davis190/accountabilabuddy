@@ -78,7 +78,15 @@ Wire Google as a Cognito identity provider after the user pool exists (secret in
 
 ## Notifications
 
-Per-membership daily/weekly preferences. Delivery uses SES when `SES_FROM_EMAIL` is set; otherwise emails log to the API console. Deduplication uses the notification delivery ledger. EventBridge Scheduler role is provisioned; attach per-membership schedules when enabling reminders in production.
+Per-membership daily/weekly preferences. Delivery uses SES when `SES_FROM_EMAIL` is set; otherwise emails log to the API console. The scheduler Lambda (`apps/api/src/scheduler.ts`) runs every 15 minutes: each reminder is due from the member's local time and claimed once in the notification delivery ledger. It also queues Slack check-ins and Monday recaps.
+
+## Quantity goals
+
+A goal can track an amount toward a weekly, monthly, yearly or custom target (miles, pages…): checking it off asks how many, and its goal page (`/app/goal/:userId/:goalId`) shows pace, week-over-week, cumulative and monthly charts and the entry log. Rules: `packages/shared/src/quantity.ts`, spec §6.8.
+
+## Slack check-ins
+
+A Python agent in [`agent/`](agent/README.md) (Strands on Bedrock AgentCore Runtime) posts a daily check-in in each linked member's private channel and understands replies such as "I'll run Wednesday and Friday" (it then won't ask on Tuesday). Every rule lives in the TypeScript app: the agent calls the internal `agentHandler` Lambda. Spec §6.9 and §10.7.
 
 ## License
 

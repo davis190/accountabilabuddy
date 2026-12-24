@@ -1,0 +1,28 @@
+# Model per role: the ONLY place model IDs appear. Change here → evals → deploy.
+#
+# Probed 2026-12-24 in this app's account (us-east-1, Converse): open = Claude Haiku 4.5, Sonnet 4.6;
+# gated ("not available for this account") = Claude 5.x (Haiku/Sonnet 5.5, Sonnet 5.6). Same gating as the
+# health agent's account. Re-probe and re-run `python -m evals.run --suite matrix` when access opens.
+#
+# Haiku 4.5 chosen 2026-12-24 by evals (`--suite full`, 17 cases): Haiku ×3 = 47/48 then 20/20 on the plan/snooze
+# cases after the resume_on fix, no critical failures, $0.006/case, 1.6 s median; Sonnet 4.6 = 16/16, $0.0066/case,
+# 2.4 s. Sonnet stays the comparison candidate and the transient fallback.
+roles:
+  assistant:
+    model_id: us.anthropic.claude-haiku-4-5-20251001-v1:0
+    max_tokens: 800
+    temperature: 0.2
+
+candidates:
+  haiku-4.5: { assistant: us.anthropic.claude-haiku-4-5-20251001-v1:0 }
+  sonnet-4.6: { assistant: us.anthropic.claude-sonnet-4-6 }
+  haiku-5.5: { assistant: us.anthropic.claude-haiku-5-5 }
+  sonnet-5.5: { assistant: us.anthropic.claude-sonnet-5-5 }
+
+fallback:
+  assistant: us.anthropic.claude-sonnet-4-6
+
+# USD per million tokens (us-east-1 cross-region profiles, list price) — spend cap and logs only.
+prices:
+  us.anthropic.claude-haiku-4-5-20251001-v1:0: { input: 1.0, output: 5.0, cache_read: 0.1, cache_write: 1.25 }
+  us.anthropic.claude-sonnet-4-6: { input: 3.0, output: 15.0, cache_read: 0.3, cache_write: 3.75 }

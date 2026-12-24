@@ -19,6 +19,8 @@ interface MemberRow {
     name: string;
     completedDays: number;
     targetDays: number;
+    unit?: string;
+    weekAmount?: number;
   }>;
 }
 
@@ -129,7 +131,9 @@ export function WeekPage() {
                     <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem' }}>
                       {m.goalProgress.map((g) => (
                         <li key={g.goalId}>
-                          {g.name} · {g.completedDays}/{g.targetDays}
+                          {g.unit ? <Link to={`/app/goal/${m.userId}/${g.goalId}`}>{g.name}</Link> : g.name} ·{' '}
+                          {g.completedDays}/{g.targetDays}
+                          {g.unit ? ` · ${g.weekAmount?.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${g.unit}` : ''}
                         </li>
                       ))}
                     </ul>

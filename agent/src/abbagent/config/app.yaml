@@ -1,0 +1,5 @@
+limits:
+  max_tool_calls_per_turn: 8
+  # A member's model spend per UTC day; past it the bot replies with a short note instead of running the agent.
+  daily_spend_cap_usd: 1.0
+  max_message_chars: 2000

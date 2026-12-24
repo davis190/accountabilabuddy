@@ -1,5 +1,8 @@
 import {
   deliveryKey,
+  isDueAt,
+  localTimeInTimezone,
+  weekdayOf,
   todayInTimezone,
   weekStartDate,
   type NotificationDelivery,
@@ -30,12 +33,13 @@ export async function sendTestNotification(
 }
 
 export async function processDailyReminders(store: Store, config: AppConfig, now = new Date()) {
-  // MVP dispatcher: iterate memberships (memory/local). Production uses EventBridge per-membership schedules.
+  // Called every 15 minutes by the scheduler: due from the member's local reminder time (2-hour grace),
+  // once per local date (delivery ledger).
   const sent: string[] = [];
-  // Access memory store memberships via list - for DynamoDB production this is invoked per schedule
-  const all = await listAllActiveMemberships(store);
+  const all = await store.listAllActiveMemberships();
   for (const m of all) {
     if (!m.dailyReminderEnabled || !m.dailyReminderLocalTime) continue;
+    if (!isDueAt(localTimeInTimezone(m.timezone, now), m.dailyReminderLocalTime)) continue;
     const localToday = todayInTimezone(m.timezone, now);
     const occurrence = `${localToday}T${m.dailyReminderLocalTime}`;
     const key = deliveryKey(m.groupId, m.userId, 'daily', occurrence);
@@ -75,10 +79,12 @@ export async function processDailyReminders(store: Store, config: AppConfig, now
 
 export async function processWeeklyCheckIns(store: Store, config: AppConfig, now = new Date()) {
   const sent: string[] = [];
-  const all = await listAllActiveMemberships(store);
+  const all = await store.listAllActiveMemberships();
   for (const m of all) {
     if (!m.weeklyCheckInEnabled) continue;
     const localToday = todayInTimezone(m.timezone, now);
+    if (weekdayOf(localToday) !== (m.weeklyCheckInDay ?? 'sunday')) continue;
+    if (!isDueAt(localTimeInTimezone(m.timezone, now), m.weeklyCheckInLocalTime ?? '18:00')) continue;
     const group = await store.getGroup(m.groupId);
     if (!group || group.status !== 'active') continue;
     const weekStart = weekStartDate(localToday, group.weekStartsOn);
@@ -123,15 +129,6 @@ export async function processWeeklyCheckIns(store: Store, config: AppConfig, now
     sent.push(key);
   }
   return { sent: sent.length };
-}
-
-async function listAllActiveMemberships(store: Store) {
-  // Memory store exposes memberships map; DynamoDB path uses EventBridge per schedule.
-  const maybe = store as { memberships?: Map<string, import('@accountabilabuddy/shared').Membership> };
-  if (maybe.memberships) {
-    return [...maybe.memberships.values()].filter((m) => m.status === 'active');
-  }
-  return [];
 }
 
 async function deliverEmail(

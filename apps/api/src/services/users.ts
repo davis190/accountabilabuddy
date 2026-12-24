@@ -85,6 +85,8 @@ export async function beginAccountDeletion(store: Store, userId: string): Promis
       leftAt: new Date().toISOString(),
     });
   }
+  const slack = await store.getSlackLink(userId);
+  if (slack) await store.deleteSlackLink(slack);
   await store.putUser({
     ...user,
     accountStatus: 'deleted',

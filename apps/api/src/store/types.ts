@@ -2,10 +2,15 @@ import type {
   AwayDay,
   Completion,
   Goal,
+  GoalPlan,
+  GoalSnooze,
   Group,
   Invitation,
   Membership,
   NotificationDelivery,
+  QuantityEntry,
+  SlackLink,
+  SlackLinkCode,
   User,
   WeeklySnapshot,
 } from '@accountabilabuddy/shared';
@@ -72,6 +77,37 @@ export interface Store {
   getInvitation(invitationId: string): Promise<Invitation | null>;
   getInvitationByTokenHash(tokenHash: string): Promise<Invitation | null>;
   putInvitation(invitation: Invitation): Promise<void>;
+
+  /** Entry ids start with their localDate, so they sort and range-query by date. */
+  putQuantityEntry(entry: QuantityEntry): Promise<void>;
+  getQuantityEntry(groupId: string, userId: string, goalId: string, entryId: string): Promise<QuantityEntry | null>;
+  deleteQuantityEntry(groupId: string, userId: string, goalId: string, entryId: string): Promise<void>;
+  listQuantityEntries(
+    groupId: string,
+    userId: string,
+    goalId: string,
+    from: string,
+    to: string,
+  ): Promise<QuantityEntry[]>;
+
+  putGoalPlan(plan: GoalPlan): Promise<void>;
+  deleteGoalPlan(userId: string, weekStartDate: string, groupId: string, goalId: string): Promise<void>;
+  listGoalPlans(userId: string, weekStartDate: string): Promise<GoalPlan[]>;
+  putGoalSnooze(snooze: GoalSnooze): Promise<void>;
+  deleteGoalSnooze(userId: string, groupId: string, goalId: string): Promise<void>;
+  listGoalSnoozes(userId: string): Promise<GoalSnooze[]>;
+
+  getSlackLink(userId: string): Promise<SlackLink | null>;
+  getSlackLinkBySlackUser(teamId: string, slackUserId: string): Promise<SlackLink | null>;
+  putSlackLink(link: SlackLink): Promise<void>;
+  deleteSlackLink(link: SlackLink): Promise<void>;
+  listSlackLinks(): Promise<SlackLink[]>;
+  putSlackLinkCode(code: SlackLinkCode): Promise<void>;
+  /** Returns and deletes the code (single use). */
+  takeSlackLinkCode(codeHash: string): Promise<SlackLinkCode | null>;
+
+  /** Every active membership (scheduler only; small deployment, so a scan is fine). */
+  listAllActiveMemberships(): Promise<Membership[]>;
 
   putNotificationDelivery(
     delivery: NotificationDelivery,

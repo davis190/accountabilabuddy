@@ -94,6 +94,7 @@ Resources:
                   - scheduler:*
                   - sqs:*
                   - ses:*
+                  - bedrock-agentcore:*
                   - xray:PutTraceSegments
                   - xray:PutTelemetryRecords
                   - cloudwatch:PutMetricAlarm
@@ -197,6 +198,8 @@ Resources:
             Value: !Ref GoogleClientSecretArn
           - Name: CERTIFICATE_ARN
             Value: !Ref CertificateArn
+          - Name: ARTIFACT_BUCKET
+            Value: !Ref ArtifactBucket
       Source:
         Type: CODEPIPELINE
         BuildSpec: infra/buildspecs/deploy.yml

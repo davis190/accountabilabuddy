@@ -4,12 +4,94 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { InstallHint } from '../components/InstallHint';
 import { deviceTimeZone, localToday, timeZoneOptions } from '../lib/dates';
+import type { Measure } from './GoalPage';
+import { SlackSection } from '../components/SlackSection';
 
 interface Goal {
   goalId: string;
   name: string;
   targetDaysPerWeek: number;
   archivedAt?: string;
+  measure?: Measure;
+}
+
+const PERIODS: Array<{ value: Measure['period']; label: string }> = [
+  { value: 'week', label: 'Per week' },
+  { value: 'month', label: 'Per month' },
+  { value: 'year', label: 'Per year' },
+  { value: 'custom', label: 'Between two dates' },
+];
+
+/** "Track an amount" fields: unit + target per period. `undefined` = plain check-off goal. */
+function MeasureFields({ value, onChange }: { value?: Measure; onChange: (m?: Measure) => void }) {
+  const year = new Date().getFullYear();
+  return (
+    <div className="form-stack measure-fields">
+      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <input
+          type="checkbox"
+          checked={Boolean(value)}
+          onChange={(e) => onChange(e.target.checked ? { unit: 'miles', period: 'year', targetAmount: 500 } : undefined)}
+        />
+        Track an amount (miles, pages…) toward a target
+      </label>
+      {value && (
+        <>
+          <div className="measure-row">
+            <label>
+              Target
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={value.targetAmount}
+                onChange={(e) => onChange({ ...value, targetAmount: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Unit
+              <input value={value.unit} maxLength={20} onChange={(e) => onChange({ ...value, unit: e.target.value })} />
+            </label>
+            <label>
+              Period
+              <select
+                value={value.period}
+                onChange={(e) => {
+                  const period = e.target.value as Measure['period'];
+                  onChange(
+                    period === 'custom'
+                      ? { ...value, period, startDate: value.startDate ?? `${year}-01-01`, endDate: value.endDate ?? `${year}-12-31` }
+                      : { unit: value.unit, targetAmount: value.targetAmount, period },
+                  );
+                }}
+              >
+                {PERIODS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {value.period === 'custom' && (
+            <div className="measure-row">
+              <label>
+                From
+                <input type="date" value={value.startDate} onChange={(e) => onChange({ ...value, startDate: e.target.value })} />
+              </label>
+              <label>
+                To
+                <input type="date" value={value.endDate} onChange={(e) => onChange({ ...value, endDate: e.target.value })} />
+              </label>
+            </div>
+          )}
+          <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+            Checking this goal off asks how many {value.unit || 'units'}. Your group can see the totals.
+          </p>
+        </>
+      )}
+    </div>
+  );
 }
 
 export function SettingsPage() {
@@ -19,7 +101,10 @@ export function SettingsPage() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [recommended, setRecommended] = useState(1);
   const [target, setTarget] = useState(1);
-  const [newGoal, setNewGoal] = useState({ name: '', targetDaysPerWeek: 2 });
+  const [newGoal, setNewGoal] = useState<{ name: string; targetDaysPerWeek: number; measure?: Measure }>({
+    name: '',
+    targetDaysPerWeek: 2,
+  });
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [dailyEnabled, setDailyEnabled] = useState(false);
   const [dailyTime, setDailyTime] = useState('20:00');
@@ -83,6 +168,7 @@ export function SettingsPage() {
         body: JSON.stringify({
           name: goal.name.trim(),
           targetDaysPerWeek: goal.targetDaysPerWeek,
+          measure: goal.measure ?? null,
         }),
       });
       await reload();
@@ -255,6 +341,12 @@ export function SettingsPage() {
                     }
                   />
                 </label>
+                <MeasureFields
+                  value={g.measure}
+                  onChange={(measure) =>
+                    setGoals((list) => list.map((x) => (x.goalId === g.goalId ? { ...x, measure } : x)))
+                  }
+                />
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <button
                     className="btn btn-secondary"
@@ -298,6 +390,7 @@ export function SettingsPage() {
               }
             />
           </label>
+          <MeasureFields value={newGoal.measure} onChange={(measure) => setNewGoal((g) => ({ ...g, measure }))} />
           <button
             className="btn btn-primary"
             type="button"
@@ -369,6 +462,8 @@ export function SettingsPage() {
           Send test notification
         </button>
       </section>
+
+      <SlackSection onMessage={setMessage} onError={setError} />
 
       <section className="panel stack-gap">
         <h3 style={{ margin: 0 }}>Invite</h3>

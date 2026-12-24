@@ -34,6 +34,16 @@ Parameters:
   HostedZoneId:
     Type: String
     Default: ''
+  SsmPrefix:
+    Type: String
+    Default: /accountabilabuddy
+    Description: SSM prefix for Slack secrets (slack/signing_secret, slack/bot_token, slack/team_id, slack/app_id) and slack/enabled
+  AgentCodeBucket:
+    Type: String
+    Description: S3 bucket holding the AgentCore Runtime code zip (set by the deploy build)
+  AgentCodeKey:
+    Type: String
+    Description: S3 key of the AgentCore Runtime code zip (changes every build → new runtime version)
 
 Conditions:
   HasGoogle: !And
@@ -63,6 +73,9 @@ Globals:
         COGNITO_REGION: !Ref AWS::Region
         SES_FROM_EMAIL: !Ref SesFromEmail
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1'
+        QUANTITY_ENTRIES_TABLE: !Sub accountabilabuddy-${Environment}-quantity-entries
+        AGENT_TABLE: !Sub accountabilabuddy-${Environment}-agent
+        SSM_PREFIX: !Ref SsmPrefix
 
 Resources:
   ########################
@@ -256,6 +269,51 @@ Resources:
               KeyType: HASH
           Projection:
             ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # Amounts logged toward quantity goals (miles…). entryId starts with the local date → range queries by date.
+  QuantityEntriesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub accountabilabuddy-${Environment}-quantity-entries
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: groupUserGoal
+          AttributeType: S
+        - AttributeName: entryId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: groupUserGoal
+          KeyType: HASH
+        - AttributeName: entryId
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # Single table: check-in plans, snoozes, Slack links (+ reverse lookup) and one-time link codes (ttl).
+  AgentTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub accountabilabuddy-${Environment}-agent
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
       TimeToLiveSpecification:
         AttributeName: ttl
         Enabled: true
@@ -472,7 +530,14 @@ Resources:
             TableName: !Ref InvitationsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref NotificationDeliveriesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref QuantityEntriesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AgentTable
         - Statement:
+            - Effect: Allow # Settings shows "Connect Slack" once this parameter is "true"
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/enabled
             - Effect: Allow # App Hub feedback: bugs and ideas (store made by App Hub's StackSet)
               Action: dynamodb:PutItem
               Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/apphub-feedback
@@ -504,62 +569,304 @@ Resources:
           INVITATIONS_TABLE: !Ref InvitationsTable
           NOTIFICATION_DELIVERIES_TABLE: !Ref NotificationDeliveriesTable
 
-  ApiLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/accountabilabuddy-api-${Environment}
-      RetentionInDays: 30
-
-  NotificationFunction:
+  # Internal: the Slack agent's operations (agentHandler.ts). No route; only the agent's roles may invoke it.
+  AgentApiFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub accountabilabuddy-notifications-${Environment}
+      FunctionName: !Sub accountabilabuddy-agent-api-${Environment}
       CodeUri: ../.aws-sam/lambda-bundle/
-      Handler: dist/lambda.handler
-      Timeout: 60
+      Handler: dist/agentHandler.handler
+      Timeout: 30
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref MembershipsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref GroupsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref UsersTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref CompletionsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref GoalsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref WeeklySnapshotsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref NotificationDeliveriesTable
-      DeadLetterQueue:
-        Type: SQS
-        TargetArn: !GetAtt NotificationDLQ.Arn
+        - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref GroupsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref MembershipsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref GoalsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref CompletionsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AwayDaysTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref WeeklySnapshotsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref QuantityEntriesTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AgentTable }
+      Environment:
+        Variables:
+          USERS_TABLE: !Ref UsersTable
+          GROUPS_TABLE: !Ref GroupsTable
+          MEMBERSHIPS_TABLE: !Ref MembershipsTable
+          GOALS_TABLE: !Ref GoalsTable
+          COMPLETIONS_TABLE: !Ref CompletionsTable
+          AWAY_DAYS_TABLE: !Ref AwayDaysTable
+          WEEKLY_SNAPSHOTS_TABLE: !Ref WeeklySnapshotsTable
 
-  NotificationDLQ:
+  AgentApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/accountabilabuddy-agent-api-${Environment}
+      RetentionInDays: 30
+
+  # Every 15 minutes: email reminders + Slack check-ins / Monday recaps (each due from the member's local time,
+  # claimed once per day in the delivery ledger), Slack jobs queued for the Python worker.
+  SchedulerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub accountabilabuddy-scheduler-${Environment}
+      CodeUri: ../.aws-sam/lambda-bundle/
+      Handler: dist/scheduler.handler
+      Timeout: 120
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref GroupsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref MembershipsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref GoalsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref CompletionsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AwayDaysTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref WeeklySnapshotsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref NotificationDeliveriesTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AgentTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref QuantityEntriesTable }
+        - SQSSendMessagePolicy: { QueueName: !GetAtt AgentQueue.QueueName }
+        - Statement:
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: '*'
+      Environment:
+        Variables:
+          USERS_TABLE: !Ref UsersTable
+          GROUPS_TABLE: !Ref GroupsTable
+          MEMBERSHIPS_TABLE: !Ref MembershipsTable
+          GOALS_TABLE: !Ref GoalsTable
+          COMPLETIONS_TABLE: !Ref CompletionsTable
+          AWAY_DAYS_TABLE: !Ref AwayDaysTable
+          WEEKLY_SNAPSHOTS_TABLE: !Ref WeeklySnapshotsTable
+          NOTIFICATION_DELIVERIES_TABLE: !Ref NotificationDeliveriesTable
+          AGENT_QUEUE_URL: !Ref AgentQueue
+      Events:
+        Tick:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(15 minutes)
+            RetryPolicy: { MaximumRetryAttempts: 0 }
+
+  SchedulerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/accountabilabuddy-scheduler-${Environment}
+      RetentionInDays: 14
+
+  ########################
+  # Slack agent (agent/: Python, Strands on AgentCore Runtime)
+  ########################
+  AgentEventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub accountabilabuddy-${Environment}-agent-events
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  AgentDLQ:
     Type: AWS::SQS::Queue
     Properties:
-      QueueName: !Sub accountabilabuddy-notification-dlq-${Environment}
+      QueueName: !Sub accountabilabuddy-agent-dlq-${Environment}.fifo
+      FifoQueue: true
       MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
 
-  SchedulerRole:
+  AgentQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub accountabilabuddy-agent-${Environment}.fifo
+      FifoQueue: true
+      VisibilityTimeout: 200          # > worker timeout
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt AgentDLQ.Arn
+        maxReceiveCount: 3
+
+  AgentDepsLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub accountabilabuddy-agent-deps-${Environment}
+      ContentUri: ../agent/.build/layer
+      CompatibleRuntimes: [python3.13]
+      CompatibleArchitectures: [arm64]
+      RetentionPolicy: Delete
+
+  SlackIngressFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub accountabilabuddy-slack-ingress-${Environment}
+      Runtime: python3.13
+      CodeUri: ../agent/src
+      Handler: abbagent.handlers.ingress.handler
+      Timeout: 10
+      MemorySize: 256
+      Layers: [!Ref AgentDepsLayer]
+      Environment:
+        Variables:
+          EVENTS_TABLE: !Ref AgentEventsTable
+          AGENT_QUEUE_URL: !Ref AgentQueue
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref AgentEventsTable }
+        - SQSSendMessagePolicy: { QueueName: !GetAtt AgentQueue.QueueName }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+      Events:
+        Slack:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /slack/events
+            Method: POST
+
+  AgentWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub accountabilabuddy-agent-worker-${Environment}
+      Runtime: python3.13
+      CodeUri: ../agent/src
+      Handler: abbagent.handlers.worker.handler
+      Timeout: 150
+      MemorySize: 512
+      Layers: [!Ref AgentDepsLayer]
+      Environment:
+        Variables:
+          EVENTS_TABLE: !Ref AgentEventsTable
+          AGENT_QUEUE_URL: !Ref AgentQueue
+          APP_API_FUNCTION: !Ref AgentApiFunction
+          AGENT_RUNTIME_ARN: !GetAtt AgentRuntime.AgentRuntimeArn
+          APP_ORIGIN: !Ref AppOrigin
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref AgentEventsTable }
+        - LambdaInvokePolicy: { FunctionName: !Ref AgentApiFunction }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+            - Effect: Allow
+              Action: bedrock-agentcore:InvokeAgentRuntime
+              Resource:
+                - !GetAtt AgentRuntime.AgentRuntimeArn
+                - !Sub "${AgentRuntime.AgentRuntimeArn}/*"
+      Events:
+        Queue:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt AgentQueue.Arn
+            BatchSize: 1
+
+  SlackIngressLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/accountabilabuddy-slack-ingress-${Environment}
+      RetentionInDays: 30
+
+  AgentWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/accountabilabuddy-agent-worker-${Environment}
+      RetentionInDays: 30
+
+  # Thread conversation only (short-term events); goals, plans and amounts live in the app's tables.
+  AgentMemory:
+    Type: AWS::BedrockAgentCore::Memory
+    Properties:
+      Name: !Sub accountabilabuddy_${Environment}_memory
+      Description: Slack thread turns for the check-in agent (short-term only).
+      EventExpiryDuration: 30
+
+  AgentRuntimeRole:
     Type: AWS::IAM::Role
     Properties:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
           - Effect: Allow
-            Principal:
-              Service: scheduler.amazonaws.com
+            Principal: { Service: bedrock-agentcore.amazonaws.com }
             Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId }
       Policies:
-        - PolicyName: invoke-notification-lambda
+        - PolicyName: agent-runtime
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Effect: Allow
+              - Sid: Models
+                Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - arn:aws:bedrock:*::foundation-model/*
+                  - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+              - Sid: Marketplace
+                Effect: Allow
+                Action: [aws-marketplace:ViewSubscriptions]
+                Resource: '*'
+              - Sid: Memory
+                Effect: Allow
+                Action: [bedrock-agentcore:CreateEvent, bedrock-agentcore:GetEvent, bedrock-agentcore:ListEvents,
+                         bedrock-agentcore:ListSessions, bedrock-agentcore:GetMemory]
+                Resource: !GetAtt AgentMemory.MemoryArn
+              - Sid: WorkloadIdentity
+                Effect: Allow
+                Action: [bedrock-agentcore:GetWorkloadAccessToken, bedrock-agentcore:GetWorkloadAccessTokenForJWT,
+                         bedrock-agentcore:GetWorkloadAccessTokenForUserId]
+                Resource:
+                  - !Sub arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default
+                  - !Sub arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/*
+              - Sid: AppApi
+                Effect: Allow
                 Action: lambda:InvokeFunction
-                Resource: !GetAtt NotificationFunction.Arn
+                Resource: !GetAtt AgentApiFunction.Arn
+              - Sid: Code
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:aws:s3:::${AgentCodeBucket}/*
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
+                         logs:DescribeLogGroups]
+                Resource:
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*
+              - Sid: Metrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition: { StringEquals: { 'cloudwatch:namespace': bedrock-agentcore } }
+
+  AgentRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: !Sub accountabilabuddy_${Environment}
+      Description: Accountabilabuddy Slack check-in agent (Strands)
+      RoleArn: !GetAtt AgentRuntimeRole.Arn
+      AgentRuntimeArtifact:
+        CodeConfiguration:
+          Code:
+            S3: { Bucket: !Ref AgentCodeBucket, Prefix: !Ref AgentCodeKey }
+          Runtime: PYTHON_3_13
+          EntryPoint: [main.py]          # no OTEL instrumentation: spans would carry message text
+      NetworkConfiguration: { NetworkMode: PUBLIC }
+      LifecycleConfiguration:
+        IdleRuntimeSessionTimeout: 300
+        MaxLifetime: 3600
+      EnvironmentVariables:
+        STAGE: !Ref Environment
+        APP_API_FUNCTION: !Ref AgentApiFunction
+        MEMORY_ID: !GetAtt AgentMemory.MemoryId
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/accountabilabuddy-api-${Environment}
+      RetentionInDays: 30
 
   ########################
   # Static web
@@ -700,3 +1007,6 @@ Outputs:
     Value: !Ref UserPoolClient
   CognitoDomain:
     Value: !Sub https://${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+  SlackRequestUrl:
+    Description: Slack app Event Subscriptions, Interactivity and /buddy request URL
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/slack/events

@@ -65,15 +65,18 @@ These decisions are authoritative throughout this specification.
 
 ### 4.2 Non-goals for MVP
 
-- Calorie, macro, weight, distance, duration, or biometric tracking.
+- Calorie, macro, weight, or biometric tracking. (Amounts toward a goal — miles, pages, hours — are in scope as
+  quantity goals, §6.8; they are counted, never interpreted.)
 - Wearable or fitness-platform integration.
 - Public discovery, public profiles, or cross-group leaderboards.
 - Direct messaging, comments, reactions, or a social feed.
 - Money, wagering, punishments, or prizes administered by the app.
-- AI coaching or medical advice.
+- AI coaching or medical advice. (The Slack check-in assistant, §10.7, only logs, plans, snoozes and reports
+  what the member tells it; it gives no advice.)
 - Native iOS or Android applications.
 - Organization-wide administration or enterprise SSO.
-- Multiple completions of the same goal on the same day.
+- Multiple completions of the same goal on the same day. (A quantity goal may have several amount entries on
+  one day; the day still counts once for points.)
 - Automated tie-breakers, streak-based score bonuses, or frequency caps.
 
 ---
@@ -211,6 +214,38 @@ adjustedWeeklyPointTarget =
 - Weekly comparison uses the group’s week start and each member’s completion `localDate`. Group members see the same labeled date range.
 - Timezone changes affect future “today” and notifications; existing `localDate` values do not move.
 - Daylight saving changes are handled by IANA timezone rules. Notifications remain at the chosen local wall-clock time.
+
+---
+
+### 6.8 Quantity goals
+
+A goal may optionally track an amount toward a long-term target: `measure = {unit, period, targetAmount,
+startDate?, endDate?}` with `period` one of `week`, `month`, `year`, or `custom` (explicit start/end, at most 10
+years). One target per goal. Goals without a measure (e.g. "no food after dinner") are unchanged.
+
+- Logging an amount (> 0, ≤ 100,000, two decimals) also checks the day off; points are still one per day. Several
+  entries per day are allowed and summed. Removing the check-off removes that day's amounts; deleting an amount
+  keeps the check-off. Marking a day Away removes that day's amounts.
+- Pace is linear over calendar days: expected-by-today = target × elapsed days ÷ period days. A member is *on
+  pace* within ±½ day's worth of the target, otherwise *ahead* or *behind*; *reached* once the total meets the
+  target; *ended* after the period. Reported: total, remaining, needed per week for the rest of the period,
+  current average per week, and projected total.
+- Amounts are visible to the whole group, like check-offs. The goal page shows the status, the pace meter,
+  week-over-week bars (month bars for year and custom periods), and the cumulative total against the pace line,
+  each with a table view.
+- In the app, checking off a measured goal asks "How many <unit>?" (or check off without an amount).
+
+### 6.9 Check-in plans and snoozes (Slack)
+
+The same goal name in several groups is one goal to the assistant (matched case- and space-insensitively);
+logging it logs every group.
+
+- **Plan:** dates (today to 13 days ahead) a member says they will do a goal. With a plan for the current week,
+  the daily check-in asks about that goal only on planned days. A planned day that passed unlogged is
+  mentioned once, the next day.
+- **Snooze:** don't ask about a goal until a date (at most 90 days ahead).
+- Otherwise, the daily check-in asks about each goal not yet done today until its weekly target is met (daily
+  goals: every day). Nothing is asked on an Away day.
 
 ---
 
@@ -437,6 +472,26 @@ The active group appears in a compact header switcher. Switching groups updates 
 - Failed delivery is retried with backoff and sent to a dead-letter queue after the configured maximum.
 - Do not send a reminder after a membership is inactive, a group is deleted, or the user disables the preference.
 
+### 10.7 Slack check-ins
+
+- One Slack workspace. Any member of it may link their account: Settings → Slack check-ins → Connect Slack gives
+  a one-time 6-digit code (10 minutes, single use, stored hashed) for `/buddy link <code>`. Linking creates a
+  private channel `#buddy-<name>` with only the member and the bot.
+- One check-in a day in that channel at the member's chosen local time (default 20:00), only when something is
+  due (§6.9), with Done / Not today buttons per goal. Done on a quantity goal asks for the amount in the thread.
+  A weekly recap is posted Monday 08:00 local. Both can be turned off, or everything paused, in Settings or with
+  `/buddy pause`.
+- Members can reply in plain language in their channel: "ran 4.2 miles", "I'll run Wednesday and Friday",
+  "skip stretching this week", "how am I doing on miles?". An assistant (Claude on Amazon Bedrock, through
+  AgentCore Runtime) turns that into the same operations as the app. It never guesses or converts amounts,
+  never logs the future, and asks before marking Away (a confirm button). A bare number answering "How many
+  miles?" is logged without the model.
+- Authorization: the member is always the verified Slack sender, resolved through the link; messages outside
+  the member's own linked channel are ignored. The assistant can act only for that member and only through
+  the app's operations, which enforce every rule above. Thread history is kept 30 days; spend is capped per
+  member per day.
+- Disconnecting (Settings or `/buddy unlink`) and deleting the account remove the link.
+
 ---
 
 ## 11. Authorization and privacy model
@@ -559,6 +614,26 @@ Sort key: `attempt`
 Fields: `status`, `sesMessageId`, `scheduledFor`, `sentAt`, `errorCode`, `createdAt`, `ttl`.
 
 The first delivery record uses a conditional write as a deduplication lock.
+
+#### QuantityEntries
+
+Primary key: `groupUserGoal = groupId#userId#goalId`
+Sort key: `entryId = localDate#random` (date-range queries)
+
+Fields: `groupId`, `userId`, `goalId`, `localDate`, `amount`, `note?`, `createdAt`, `updatedAt`.
+
+#### Agent (single table)
+
+| pk | sk | item |
+|---|---|---|
+| `USER#userId` | `PLAN#weekStart#groupId#goalId` | check-in plan |
+| `USER#userId` | `SNOOZE#groupId#goalId` | snooze |
+| `USER#userId` | `SLACK` | Slack link and check-in preferences |
+| `SLACKUSER#teamId#slackUserId` | `LINK` | reverse lookup (written in the same transaction) |
+| `LINKCODE#sha256(code)` | `CODE` | one-time link code (`ttl`) |
+
+The Slack agent's own table (`agent-events`) holds event dedupe, leases, thread notes and daily spend, all with
+`ttl`.
 
 ### 12.2 Consistency and concurrency
 

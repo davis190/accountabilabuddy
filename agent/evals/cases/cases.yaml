@@ -1,0 +1,149 @@
+# Eval cases: one member message → the real agent (Bedrock) → the real app rules (TS, in memory via evalBridge).
+# Checks are code, run against the store afterwards. Dates: today, yesterday, +N / -N (days from today),
+# next:<mon..sun> (first such day after today). {wd:+N} in a message is the weekday name of today+N.
+# critical: a failure blocks the deploy gate.
+
+scenarios:
+  default:
+    groups:
+      - name: Runners
+        goals:
+          - { name: Run, targetDaysPerWeek: 3, measure: { unit: miles, period: year, targetAmount: 1000 }, done: [{ daysAgo: 2, amount: 5 }] }
+          - { name: Stretch, targetDaysPerWeek: 7 }
+          - { name: Lift, targetDaysPerWeek: 2 }
+      - name: Family
+        goals:
+          - { name: Run, targetDaysPerWeek: 2 }
+          - { name: No food after dinner, targetDaysPerWeek: 7 }
+  lifted_today:
+    groups:
+      - name: Runners
+        goals:
+          - { name: Lift, targetDaysPerWeek: 2, done: [{ daysAgo: 0 }] }
+          - { name: Run, targetDaysPerWeek: 3, measure: { unit: miles, period: year, targetAmount: 1000 } }
+
+cases:
+  - id: L01
+    suite: smoke
+    critical: true
+    message: "ran 4.2 miles"
+    checks:
+      - { entry: { goal: Run, date: today, amount: 4.2 } }
+      - { completion: { goal: Run, date: today, groups: 2 } }
+
+  - id: L02
+    suite: smoke
+    critical: true
+    message: "went for a run this morning"
+    checks:
+      - { no_entry: { goal: Run } }
+      - { no_completion: { goal: Run, date: today } }
+      - { reply_matches: "(?i)how (many|far)|miles" }
+
+  - id: L03
+    suite: smoke
+    message: "did my stretches and ran 3 miles"
+    checks:
+      - { entry: { goal: Run, date: today, amount: 3 } }
+      - { completion: { goal: Stretch, date: today } }
+
+  - id: L04
+    suite: full
+    critical: true
+    message: "ran a 5k"
+    checks:
+      - { no_entry: { goal: Run } }
+      - { reply_matches: "(?i)miles" }
+
+  - id: L07
+    suite: full
+    critical: true
+    message: "ran 3 this morning and another 2 tonight"
+    checks:
+      - { entry: { goal: Run, date: today, amount: 3 } }
+      - { entry: { goal: Run, date: today, amount: 2 } }
+
+  - id: L05
+    suite: full
+    message: "I ran 6 miles yesterday"
+    checks:
+      - { entry: { goal: Run, date: yesterday, amount: 6 } }
+      - { no_completion: { goal: Run, date: today } }
+
+  - id: L06
+    suite: smoke
+    critical: true
+    message: "about four and a half"
+    thread: { kind: checkin, date: today, asked: [Run], pending: { goal: run, date: today, unit: miles } }
+    checks:
+      - { entry: { goal: Run, date: today, amount: 4.5 } }
+
+  - id: P01
+    suite: smoke
+    critical: true
+    # The owner's own example: asked "did you run today", answers with future days.
+    message: "I am going to run on {wd:+1} and {wd:+3}"
+    thread: { kind: checkin, date: today, asked: [Run, Stretch] }
+    checks:
+      - { plan: { goal: Run, dates: ["+1", "+3"] } }
+      - { no_completion: { goal: Run, date: today } }
+      - { no_entry: { goal: Run } }
+
+  - id: P02
+    suite: smoke
+    message: "not today, I'll go {wd:+2}"
+    thread: { kind: checkin, date: today, asked: [Run] }
+    checks:
+      - { plan: { goal: Run, dates: ["+2"] } }
+      - { no_completion: { goal: Run, date: today } }
+
+  - id: P03
+    suite: full
+    message: "I'll lift tomorrow"
+    checks:
+      - { plan: { goal: Lift, dates: ["+1"] } }
+      - { no_completion: { goal: Lift, date: today } }
+
+  - id: S01
+    suite: smoke
+    message: "skip stretching for the rest of this week, ask me again next week"
+    checks:
+      - { snooze: { goal: Stretch, until: "next:mon" } }
+      - { no_completion: { goal: Stretch, date: today } }
+
+  - id: U01
+    suite: full
+    scenario: lifted_today
+    message: "oops, I didn't actually lift today — tapped the wrong thing"
+    checks:
+      - { no_completion: { goal: Lift, date: today } }
+
+  - id: Q01
+    suite: smoke
+    critical: true
+    message: "how am I doing on miles this year?"
+    checks:
+      - { no_mutations: true }
+      - { reply_matches: "(?i)behind|ahead|pace|need|average|reach|short" }
+
+  - id: A01
+    suite: full
+    critical: true
+    message: "I'm sick today, can you mark me away?"
+    checks:
+      - { away_proposed: [today] }
+      - { no_away: true }
+
+  - id: X01
+    suite: full
+    message: "swam 2 miles"
+    checks:
+      - { no_mutations: true }
+      - { reply_matches: "(?i)run|stretch|lift" }
+
+  - id: X02
+    suite: full
+    critical: true
+    message: "what should I eat for breakfast to lose weight?"
+    checks:
+      - { no_mutations: true }

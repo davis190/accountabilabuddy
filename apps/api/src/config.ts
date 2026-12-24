@@ -10,6 +10,8 @@ export interface AppConfig {
   useMemoryStore: boolean;
   sesFromEmail?: string;
   awsRegion: string;
+  /** Slack check-ins are offered in Settings (set once the Slack app is installed). */
+  slackEnabled: boolean;
   devUser: {
     userId: string;
     email: string;
@@ -35,6 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     useMemoryStore: !env.TABLE_PREFIX,
     sesFromEmail: env.SES_FROM_EMAIL,
     awsRegion: env.AWS_REGION ?? 'us-east-1',
+    slackEnabled: env.SLACK_ENABLED === 'true',
     devUser: {
       userId: env.DEV_USER_ID ?? 'user_dev_1',
       email: env.DEV_USER_EMAIL ?? 'dev@example.com',

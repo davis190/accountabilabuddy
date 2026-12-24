@@ -66,9 +66,83 @@ export interface Goal {
   activeFrom: string;
   archivedAt?: string;
   sortOrder: number;
+  /** Optional amount tracking toward a period target (miles per year, pages per month…). */
+  measure?: GoalMeasure;
   createdAt: string;
   updatedAt: string;
   version: number;
+}
+
+/** week = the group's week; month/year = calendar month/year (repeating); custom = one fixed date range. */
+export type MeasurePeriod = 'week' | 'month' | 'year' | 'custom';
+
+export interface GoalMeasure {
+  /** Plural unit as the member types it: "miles", "pages", "km". */
+  unit: string;
+  period: MeasurePeriod;
+  /** Amount to reach within each period (or within the custom range). */
+  targetAmount: number;
+  /** Custom period only (inclusive). */
+  startDate?: string;
+  endDate?: string;
+}
+
+/** One logged amount (a run of 4.2 miles). Several per day are allowed; each implies that day's check-off. */
+export interface QuantityEntry {
+  entryId: string;
+  groupId: string;
+  userId: string;
+  goalId: string;
+  localDate: string;
+  amount: number;
+  note?: string;
+  source?: 'web' | 'slack';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Days a member said they'll do a goal in one week ("I'll run Wed and Fri"). Replaces the default ask rule. */
+export interface GoalPlan {
+  userId: string;
+  groupId: string;
+  goalId: string;
+  weekStartDate: string;
+  plannedDates: string[];
+  note?: string;
+  source: 'slack' | 'web';
+  updatedAt: string;
+}
+
+/** "Don't ask me about X until <date>": no check-in question before `until` (exclusive). */
+export interface GoalSnooze {
+  userId: string;
+  groupId: string;
+  goalId: string;
+  until: string;
+  note?: string;
+  updatedAt: string;
+}
+
+/** A member's linked Slack account and bot preferences (one workspace, one private channel per member). */
+export interface SlackLink {
+  userId: string;
+  teamId: string;
+  slackUserId: string;
+  channelId?: string;
+  checkInEnabled: boolean;
+  /** HH:MM in the member's timezone. */
+  checkInLocalTime: string;
+  weeklyRecapEnabled: boolean;
+  paused: boolean;
+  linkedAt: string;
+  updatedAt: string;
+}
+
+export interface SlackLinkCode {
+  codeHash: string;
+  userId: string;
+  expiresAt: string;
+  ttl: number;
 }
 
 export interface Completion {
@@ -142,6 +216,8 @@ export interface MemberWeekSummary {
     icon?: string;
     completedDays: number;
     targetDays: number;
+    unit?: string;
+    weekAmount?: number;
   }>;
 }
 

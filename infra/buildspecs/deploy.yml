@@ -30,6 +30,12 @@ phases:
         VITE_COGNITO_CLIENT_ID="${COGNITO_CLIENT_ID}" \
           npm run build -w @accountabilabuddy/web
       - |
+        # AgentCore Runtime code: a new key per build → the runtime takes a new version.
+        AGENT_CODE_KEY="agent-runtime/$(sha256sum agent/.build/agent.zip | cut -c1-16).zip"
+        aws s3 cp agent/.build/agent.zip "s3://${ARTIFACT_BUCKET}/${AGENT_CODE_KEY}" --only-show-errors
+        echo "AGENT_CODE_KEY=${AGENT_CODE_KEY}" > /tmp/agent.env
+      - |
+        . /tmp/agent.env
         sam deploy \
           --template-file infra/template.yaml \
           --stack-name "accountabilabuddy-${ENVIRONMENT}" \
@@ -43,7 +49,9 @@ phases:
             "CognitoDomainPrefix=${COGNITO_DOMAIN_PREFIX:-abb-claytondavis-${ENVIRONMENT}}" \
             "GoogleClientId=${GOOGLE_CLIENT_ID}" \
             "GoogleClientSecretArn=${GOOGLE_CLIENT_SECRET_ARN}" \
-            "CertificateArn=${CERTIFICATE_ARN}"
+            "CertificateArn=${CERTIFICATE_ARN}" \
+            "AgentCodeBucket=${ARTIFACT_BUCKET}" \
+            "AgentCodeKey=${AGENT_CODE_KEY}"
       - |
         WEB_BUCKET=$(aws cloudformation describe-stacks \
           --stack-name "accountabilabuddy-${ENVIRONMENT}" \

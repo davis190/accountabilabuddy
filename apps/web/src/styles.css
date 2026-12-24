@@ -569,3 +569,262 @@ a {
   border-radius: 12px;
   padding: 0.75rem 0.9rem;
 }
+
+/* ── Quantity goals ─────────────────────────────── */
+.goal-pace {
+  color: var(--ink);
+  margin-top: 0.15rem;
+}
+
+.goal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.goal-links .btn {
+  min-height: 40px;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.9rem;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 42, 46, 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 40;
+}
+
+.sheet {
+  width: min(560px, 100%);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+}
+
+.measure-fields {
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+
+.measure-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.5rem;
+}
+
+.status-pill {
+  font-size: 0.85rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--mist);
+  white-space: nowrap;
+}
+
+.status-pill.good {
+  background: rgba(42, 157, 143, 0.16);
+}
+
+.status-pill.warn {
+  background: rgba(244, 162, 97, 0.3);
+}
+
+.pace-meter {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--mist);
+}
+
+.pace-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--teal-bright);
+}
+
+.pace-marker {
+  position: absolute;
+  top: -4px;
+  width: 2px;
+  height: 18px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+}
+
+.stat-tile {
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-label {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.stat-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.stat-unit {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.chart {
+  margin: 0;
+}
+
+.chart-caption {
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+.chart-wrap {
+  position: relative;
+}
+
+.chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  touch-action: pan-y;
+}
+
+.chart-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.chart-axis {
+  stroke: rgba(15, 42, 46, 0.3);
+  stroke-width: 1;
+}
+
+.chart-tick {
+  fill: var(--ink-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-value {
+  fill: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chart-ref {
+  stroke: var(--ink-soft);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.chart-ref-label {
+  fill: var(--ink-soft);
+  font-size: 11px;
+}
+
+.chart-crosshair {
+  stroke: rgba(15, 42, 46, 0.35);
+  stroke-width: 1;
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: #fff;
+  border-radius: 8px;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.8rem;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.chart-table {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.chart-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-table td,
+.chart-table th {
+  text-align: left;
+  padding: 0.2rem 0.3rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.entry-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.5rem;
+}
+
+.entry-add input,
+.entry-edit input {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.4rem 0.6rem;
+  background: #fff;
+  width: 100%;
+}
+
+.entry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.entry-list li {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.entry-edit {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.entry-actions {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  color: var(--teal);
+  text-decoration: underline;
+  padding: 0.25rem;
+  cursor: pointer;
+}
+
+.chart-caption-note {
+  font-weight: 400;
+  font-size: 0.85rem;
+}

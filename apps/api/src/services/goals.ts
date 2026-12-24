@@ -1,6 +1,7 @@
 import {
   createId,
   optionalString,
+  parseMeasure,
   recommendedWeeklyTarget,
   requireGoalIcon,
   requireInt,
@@ -94,6 +95,7 @@ export async function createGoal(
     updatedAt: now,
     version: 1,
   };
+  if (body.measure !== undefined) goal.measure = parseMeasure(body.measure) ?? undefined;
   await store.putGoal(goal);
   await syncWeeklyTargetIfOnRecommended(store, groupId, userId, existing);
   return goal;
@@ -131,6 +133,7 @@ export async function updateGoal(
   if (body.sortOrder !== undefined) {
     next.sortOrder = requireInt(body.sortOrder, 'sortOrder', 0, 1000);
   }
+  if (body.measure !== undefined) next.measure = parseMeasure(body.measure) ?? undefined;
   if (body.archive === true && !next.archivedAt) {
     next.archivedAt = new Date().toISOString().slice(0, 10);
   }

@@ -1,0 +1,36 @@
+# Slack app for the Accountabilabuddy check-in bot. Create at https://api.slack.com/apps → "From a manifest".
+# Replace REQUEST_URL with the stack output SlackRequestUrl (…/slack/events) in all three places.
+display_information:
+  name: Buddy
+  description: Daily goal check-ins for Accountabilabuddy members
+  background_color: "#2f6b4f"
+features:
+  bot_user:
+    display_name: Buddy
+    always_online: true
+  slash_commands:
+    - command: /buddy
+      url: REQUEST_URL
+      description: Link your Accountabilabuddy account, check in now, pause
+      usage_hint: "link 123456 | checkin | recap | pause | resume | status | unlink | help"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write          # check-ins, replies, recaps
+      - commands            # /buddy
+      - groups:history      # read members' replies in their own private channel
+      - groups:read
+      - groups:write        # create #buddy-<name> and invite the member
+      - users:read          # channel name from the member's Slack name
+settings:
+  event_subscriptions:
+    request_url: REQUEST_URL
+    bot_events:
+      - message.groups
+  interactivity:
+    is_enabled: true
+    request_url: REQUEST_URL
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

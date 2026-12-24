@@ -44,6 +44,9 @@ async function clearCompletionsOnDate(
       weekStart,
     );
     for (const c of completions.filter((row) => row.localDate === localDate)) {
+      // Amounts logged that day go with the check-off (an Away day has no activity).
+      const entries = await store.listQuantityEntries(membership.groupId, userId, c.goalId, localDate, localDate);
+      for (const e of entries) await store.deleteQuantityEntry(membership.groupId, userId, c.goalId, e.entryId);
       await store.deleteCompletion(
         membership.groupId,
         userId,

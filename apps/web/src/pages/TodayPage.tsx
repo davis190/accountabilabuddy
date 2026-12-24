@@ -3,6 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { addDays, dayNum, localToday, shortDow, weekStartMonday } from '../lib/dates';
+import { fmt } from '../components/Charts';
+import type { Measure } from './GoalPage';
 
 interface DayGoal {
   goalId: string;
@@ -12,6 +14,9 @@ interface DayGoal {
   completedDaysThisWeek: number;
   targetDaysPerWeek: number;
   baseTargetDaysPerWeek?: number;
+  measure?: Measure;
+  amountToday?: number;
+  paceSentence?: string | null;
 }
 
 interface DayPayload {
@@ -36,6 +41,9 @@ export function TodayPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [awayPending, setAwayPending] = useState(false);
+  const [sheet, setSheet] = useState<DayGoal | null>(null);
+  const [amount, setAmount] = useState('');
+  const [sheetBusy, setSheetBusy] = useState(false);
 
   const weekDates = useMemo(() => {
     const start = weekStartMonday(date);
@@ -115,8 +123,51 @@ export function TodayPage() {
     }
   }
 
+  function openSheet(goal: DayGoal) {
+    setAmount('');
+    setSheet(goal);
+  }
+
+  async function sheetAction(kind: 'log' | 'check' | 'uncheck') {
+    if (!groupId || !sheet) return;
+    const unit = sheet.measure?.unit ?? '';
+    if (
+      kind === 'uncheck' &&
+      (sheet.amountToday ?? 0) > 0 &&
+      !confirm(`Uncheck ${sheet.name}? This also removes ${fmt(sheet.amountToday!)} ${unit} logged on this day.`)
+    ) {
+      return;
+    }
+    setSheetBusy(true);
+    setError(null);
+    try {
+      if (kind === 'log') {
+        await api(`/v1/groups/${groupId}/goals/${sheet.goalId}/entries`, {
+          method: 'POST',
+          body: JSON.stringify({ localDate: date, amount: Number(amount) }),
+        });
+        setToast(`Logged ${fmt(Number(amount))} ${unit}`);
+      } else if (kind === 'check') {
+        await api(`/v1/groups/${groupId}/completions/${date}/${sheet.goalId}`, { method: 'PUT' });
+      } else {
+        await api(`/v1/groups/${groupId}/completions/${date}/${sheet.goalId}`, { method: 'DELETE' });
+        setToast('Unchecked');
+      }
+      setSheet(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Not saved');
+    } finally {
+      setSheetBusy(false);
+    }
+  }
+
   async function toggle(goal: DayGoal) {
     if (!groupId || pending || day?.away) return;
+    if (goal.measure) {
+      openSheet(goal);
+      return;
+    }
     const previous = day;
     setPending(goal.goalId);
     setDay((cur) => {
@@ -320,13 +371,79 @@ export function TodayPage() {
               <span>
                 <strong>{g.name}</strong>
                 <div className="goal-meta">
-                  {g.name} · {g.completedDaysThisWeek}/{g.targetDaysPerWeek} this week
+                  {g.completedDaysThisWeek}/{g.targetDaysPerWeek} this week
                   {g.checked ? ' · done' : ' · not yet'}
+                  {g.measure && (g.amountToday ?? 0) > 0 ? ` · ${fmt(g.amountToday!)} ${g.measure.unit} today` : ''}
                 </div>
+                {g.paceSentence && <div className="goal-meta goal-pace">{g.paceSentence}</div>}
               </span>
               <span aria-hidden>{g.icon ? '◎' : ''}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {day?.goals.some((g) => g.measure) && (
+        <div className="goal-links">
+          {day.goals
+            .filter((g) => g.measure)
+            .map((g) => (
+              <Link key={g.goalId} to={`/app/goal/${user?.userId}/${g.goalId}`} className="btn btn-secondary">
+                {g.name} progress →
+              </Link>
+            ))}
+        </div>
+      )}
+
+      {sheet && (
+        <div className="sheet-backdrop" onClick={() => !sheetBusy && setSheet(null)}>
+          <div
+            className="sheet panel form-stack"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="amount-sheet-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="amount-sheet-title" style={{ margin: 0 }}>
+              {sheet.name} · {date}
+            </h3>
+            <label>
+              How many {sheet.measure?.unit}
+              {sheet.checked ? ' (another entry)' : ''}?
+              <input
+                autoFocus
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && Number(amount) > 0) void sheetAction('log');
+                }}
+              />
+            </label>
+            {(sheet.amountToday ?? 0) > 0 && (
+              <p className="muted" style={{ margin: 0 }}>
+                Already logged {fmt(sheet.amountToday!)} {sheet.measure?.unit} this day.
+              </p>
+            )}
+            <button className="btn btn-primary" type="button" disabled={sheetBusy || !(Number(amount) > 0)} onClick={() => void sheetAction('log')}>
+              Save
+            </button>
+            {sheet.checked ? (
+              <button className="btn btn-secondary" type="button" disabled={sheetBusy} onClick={() => void sheetAction('uncheck')}>
+                Uncheck this day
+              </button>
+            ) : (
+              <button className="btn btn-secondary" type="button" disabled={sheetBusy} onClick={() => void sheetAction('check')}>
+                Check off without an amount
+              </button>
+            )}
+            <button className="btn btn-secondary" type="button" disabled={sheetBusy} onClick={() => setSheet(null)}>
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 

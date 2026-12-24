@@ -1,6 +1,6 @@
 # Deployed environments (dev)
 
-Account: `840385630859` · Region: `us-east-1`
+Region: `us-east-1` (account: see your AWS profile for this app)
 
 ## Application stack `accountabilabuddy-dev`
 
@@ -11,7 +11,7 @@ Account: `840385630859` · Region: `us-east-1`
 | Cognito Hosted UI | https://abb-claytondavis-dev.auth.us-east-1.amazoncognito.com |
 | User pool | `us-east-1_kBejw6Qc4` |
 | App client | `54hgfbe8t4hqg86ipb8aisifd3` |
-| Web bucket | `accountabilabuddy-web-dev-840385630859` |
+| Web bucket | `accountabilabuddy-web-dev-<account-id>` |
 
 Planned custom domains (DNS pending):
 

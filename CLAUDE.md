@@ -11,3 +11,6 @@ When asked "any bugs to fix?", "what's on the list?" or similar: read this app's
 - Files: `aws s3 cp s3://apphub-feedback-<account>/accountabilabuddy/<id>/ . --recursive --profile "$AWS_PROFILE"`
 - After the fix is pushed: `aws dynamodb update-item --table-name apphub-feedback --key '{"pk":{"S":"accountabilabuddy"},"sk":{"S":"FB-XXXXXX"}}' --update-expression "SET #s = :d, note = :n, updated_at = :t" --expression-attribute-names '{"#s":"status"}' --expression-attribute-values '{":d":{"S":"done"},":n":{"S":"<commit sha>: <what changed>"},":t":{"S":"<ISO time>"}}' --profile "$AWS_PROFILE"`
   (`wontfix` + a note for ones you decide against). Everyone's list, across apps: https://hub.claytondavis.dev/feedback
+
+## Slack agent
+`agent/` is Python (uv; see `agent/README.md`). Keep goal rules in TypeScript (`apps/api/src/services/agent.ts`, `packages/shared`); Python tools stay thin. Before changing the prompt, tools or model: `uv run python -m evals.run --suite full` (needs Bedrock).

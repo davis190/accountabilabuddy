@@ -1,4 +1,5 @@
 import {
+  addDays,
   adjustedGoalTarget,
   adjustedWeeklyPointTarget,
   assignTiedPositions,
@@ -245,6 +246,22 @@ export async function getMyDay(
     awayDates.length,
   );
 
+  const { amountOn, progressFor } = await import('./quantity.js');
+  const { paceSentence } = await import('@accountabilabuddy/shared');
+  const measured = new Map(
+    await Promise.all(
+      goals
+        .filter((g) => g.measure)
+        .map(async (g) => {
+          const progress = await progressFor(store, group, g, localDate);
+          return [
+            g.goalId,
+            { amountToday: await amountOn(store, g, localDate), progress, paceSentence: progress ? paceSentence(progress) : null },
+          ] as const;
+        }),
+    ),
+  );
+
   return {
     localDate,
     weekStartDate: weekStart,
@@ -255,6 +272,7 @@ export async function getMyDay(
     progressPercent: progressPercent(completions.length, target),
     goals: goals.map((g) => ({
       ...g,
+      ...(measured.get(g.goalId) ?? {}),
       checked: completedGoalIds.has(g.goalId),
       completedDaysThisWeek: goalCompletedDays(completions, g.goalId),
       targetDaysPerWeek: effectiveGoalTarget(
@@ -292,6 +310,11 @@ export async function getWeekComparison(
       const awayDates = await listAwayDatesForWeek(store, m.userId, weekStart);
       const available = availableDaysInWeek(awayDates.length);
       const current = isOpenWeek(weekStart, m, user);
+      const weekAmounts = new Map<string, number>();
+      for (const g of goals.filter((x) => x.measure)) {
+        const rows = await store.listQuantityEntries(groupId, m.userId, g.goalId, weekStart, addDays(weekStart, 6));
+        weekAmounts.set(g.goalId, Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100);
+      }
       const target = resolveWeeklyPointTarget(
         weekStart,
         group.weekStartsOn,
@@ -324,6 +347,7 @@ export async function getWeekComparison(
               current,
               snapshot?.goalTargetSnapshot[g.goalId],
             ),
+            ...(g.measure ? { unit: g.measure.unit, weekAmount: weekAmounts.get(g.goalId) ?? 0 } : {}),
           })),
       };
     }),

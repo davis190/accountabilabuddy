@@ -6,11 +6,14 @@ phases:
     commands:
       - rm -rf node_modules
       - npm ci --ignore-scripts --include=dev
+      - pip install --quiet uv
   build:
     commands:
       - npm run build -w @accountabilabuddy/shared
       - npm test
       - npm run typecheck
+      # Slack agent (Python): unit tests + lint. Evals call Bedrock and run by hand (agent/README.md).
+      - cd agent && uv sync --frozen --quiet --python 3.13 && uv run --frozen pytest -q && uv run --frozen ruff check src tests evals && cd ..
 artifacts:
   files:
     - '**/*'
