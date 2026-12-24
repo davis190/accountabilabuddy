@@ -73,7 +73,10 @@ export interface Goal {
   version: number;
 }
 
-/** week = the group's week; month/year = calendar month/year (repeating); custom = one fixed date range. */
+/**
+ * week = the group's week; month/year = calendar month/year (repeating) — or, with a start date, a month / a year
+ * from it, repeating; custom = one fixed date range.
+ */
 export type MeasurePeriod = 'week' | 'month' | 'year' | 'custom';
 
 export interface GoalMeasure {
@@ -82,8 +85,13 @@ export interface GoalMeasure {
   period: MeasurePeriod;
   /** Amount to reach within each period (or within the custom range). */
   targetAmount: number;
-  /** Custom period only (inclusive). */
+  /**
+   * Custom: first day of the range (required). Week/month/year: optional day counting starts; amounts logged
+   * before it are kept but not counted, charted or paced. Month/year periods then run from it and repeat (a year
+   * from Jan 5 ends Jan 4; a month from Dec 24 ends Jan 23); weeks stay the group's weeks.
+   */
   startDate?: string;
+  /** Custom period only (inclusive). */
   endDate?: string;
 }
 

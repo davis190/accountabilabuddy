@@ -65,8 +65,49 @@ function monthEnd(localDate: string): string {
   return last.toISOString().slice(0, 10);
 }
 
-/** The period containing `onDate` (custom: always its fixed range). */
+/** `anchor` moved by `months`, keeping its day of month (clamped to the month's last day: Jan 31 + 1 → Feb 28). */
+export function addMonthsClamped(anchor: string, months: number): string {
+  const y = Number(anchor.slice(0, 4));
+  const m = Number(anchor.slice(5, 7)) - 1 + months;
+  const day = Number(anchor.slice(8, 10));
+  const year = y + Math.floor(m / 12);
+  const month = ((m % 12) + 12) % 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(day, last))).toISOString().slice(0, 10);
+}
+
+/** Start of the k-th period counted from `anchor` (month: 1 month; year: 12 months). */
+function anchoredStart(period: 'month' | 'year', anchor: string, k: number): string {
+  return addMonthsClamped(anchor, period === 'month' ? k : 12 * k);
+}
+
+/** Index of the anchored period containing `onDate` (0 for dates before the anchor). */
+function anchoredIndex(period: 'month' | 'year', anchor: string, onDate: string): number {
+  if (onDate <= anchor) return 0;
+  const months = (Number(onDate.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 + Number(onDate.slice(5, 7)) - Number(anchor.slice(5, 7));
+  let k = Math.max(0, Math.floor(months / (period === 'month' ? 1 : 12)));
+  while (k > 0 && anchoredStart(period, anchor, k) > onDate) k -= 1;
+  while (anchoredStart(period, anchor, k + 1) <= onDate) k += 1;
+  return k;
+}
+
+/**
+ * The period containing `onDate`. Custom: its fixed range. Week: the group week (with a start date, counting
+ * begins on it, so the first week runs from it to the week's end). Month/year with a start date: periods run from
+ * it and repeat (a year from Jan 5 ends Jan 4; a month from Dec 24 ends Jan 23). Before a start date: the first
+ * period. Otherwise the calendar month or year.
+ */
 export function periodFor(measure: GoalMeasure, onDate: string, weekStartsOn: Weekday = 'monday'): PeriodRange {
+  if (measure.period === 'week' && measure.startDate) {
+    const anchor = onDate < measure.startDate ? measure.startDate : onDate;
+    const start = weekStartDate(anchor, weekStartsOn);
+    return { start: start < measure.startDate ? measure.startDate : start, end: addDays(start, 6) };
+  }
+  if ((measure.period === 'month' || measure.period === 'year') && measure.startDate) {
+    const k = anchoredIndex(measure.period, measure.startDate, onDate);
+    const start = anchoredStart(measure.period, measure.startDate, k);
+    return { start, end: addDays(anchoredStart(measure.period, measure.startDate, k + 1), -1) };
+  }
   switch (measure.period) {
     case 'week': {
       const start = weekStartDate(onDate, weekStartsOn);
@@ -83,6 +124,11 @@ export function periodFor(measure: GoalMeasure, onDate: string, weekStartsOn: We
     case 'custom':
       return { start: measure.startDate!, end: measure.endDate! };
   }
+}
+
+/** Entries on or after the measure's start date (all of them when it has none). */
+export function countedEntries<T extends Pick<QuantityEntry, 'localDate'>>(measure: GoalMeasure, entries: T[]): T[] {
+  return measure.startDate ? entries.filter((e) => e.localDate >= measure.startDate!) : entries;
 }
 
 export function sumEntries(entries: Pick<QuantityEntry, 'amount' | 'localDate'>[], range?: PeriodRange): number {
@@ -156,7 +202,7 @@ export interface SeriesPoint {
   total: number;
 }
 
-/** Totals per week (group week) from the week containing `from` through the week containing `to`. */
+/** Totals per group week from the week containing `from` through the week containing `to`. */
 export function weeklySeries(
   entries: Pick<QuantityEntry, 'amount' | 'localDate'>[],
   from: string,
@@ -171,12 +217,21 @@ export function weeklySeries(
   return out;
 }
 
+/** Totals per calendar month, or per month counted from `anchor` (a goal's start date) when given. */
 export function monthlySeries(
   entries: Pick<QuantityEntry, 'amount' | 'localDate'>[],
   from: string,
   to: string,
+  anchor?: string,
 ): SeriesPoint[] {
   const out: SeriesPoint[] = [];
+  if (anchor) {
+    for (let k = anchoredIndex('month', anchor, from); anchoredStart('month', anchor, k) <= to; k += 1) {
+      const range = { start: anchoredStart('month', anchor, k), end: addDays(anchoredStart('month', anchor, k + 1), -1) };
+      out.push({ ...range, total: sumEntries(entries, range) });
+    }
+    return out;
+  }
   for (let s = `${from.slice(0, 7)}-01`; s <= to; s = addDays(monthEnd(s), 1)) {
     const range = { start: s, end: monthEnd(s) };
     out.push({ ...range, total: sumEntries(entries, range) });
@@ -235,6 +290,8 @@ export function parseMeasure(value: unknown): GoalMeasure | null {
     if (daysBetweenInclusive(measure.startDate, measure.endDate) > 3660) {
       throw new ValidationError('Invalid measure.endDate', { 'measure.endDate': 'range must be at most 10 years' });
     }
+  } else if (v.startDate !== undefined && v.startDate !== null && v.startDate !== '') {
+    measure.startDate = requireLocalDate(v.startDate, 'measure.startDate');
   }
   return measure;
 }

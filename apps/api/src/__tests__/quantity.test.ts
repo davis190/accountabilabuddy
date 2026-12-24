@@ -56,6 +56,32 @@ describe('quantity goals', () => {
     expect(week.body.members[0].goalProgress[0]).toMatchObject({ unit: 'miles', weekAmount: 6.25 });
   });
 
+  it('a start date keeps earlier amounts but leaves them out of totals and charts', async () => {
+    const { groupId, goalId } = await setup();
+    const patched = await call(`/v1/groups/${groupId}/goals/${goalId}`, 'PATCH', {
+      measure: { unit: 'miles', period: 'year', targetAmount: 1000, startDate: '2026-03-04' },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body.goal.measure.startDate).toBe('2026-03-04');
+    await call(`/v1/groups/${groupId}/goals/${goalId}/entries`, 'POST', { localDate: '2026-03-02', amount: 5 });
+    await call(`/v1/groups/${groupId}/goals/${goalId}/entries`, 'POST', { localDate: '2026-03-05', amount: 3 });
+
+    const detail = await call(`/v1/groups/${groupId}/members/user_a/goals/${goalId}?asOf=2026-03-08`);
+    expect(detail.body.progress).toMatchObject({ total: 3, periodStart: '2026-03-04', periodEnd: '2027-03-03' });
+    expect(detail.body.weekly.map((w: { total: number }) => w.total)).toEqual([3]);
+    expect(detail.body.monthly.map((m: { total: number }) => m.total)).toEqual([3]);
+    expect(detail.body.cumulative[0].date).toBe('2026-03-04');
+    expect(detail.body.entries.map((e: { amount: number; counted?: boolean }) => [e.amount, e.counted ?? true])).toEqual([
+      [3, true],
+      [5, false],
+    ]);
+
+    const day = await call(`/v1/groups/${groupId}/days/2026-03-02/me`);
+    expect(day.body.goals[0].checked).toBe(true); // the day still counts for points
+    const week = await call(`/v1/groups/${groupId}/weeks/2026-03-02`);
+    expect(week.body.members[0].goalProgress[0].weekAmount).toBe(3);
+  });
+
   it('edits and deletes entries; unchecking the day removes its amounts', async () => {
     const { groupId, goalId } = await setup();
     const { entry } = (await call(`/v1/groups/${groupId}/goals/${goalId}/entries`, 'POST', { localDate: '2026-03-02', amount: 3 })).body;

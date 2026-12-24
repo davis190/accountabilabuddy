@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   addDays,
+  countedEntries,
   cumulativeSeries,
   monthlySeries,
   optionalString,
@@ -157,21 +158,35 @@ export async function getGoalDetail(
   };
   if (!goal.measure) return { ...base, progress: null };
 
-  const range = periodFor(goal.measure, asOf, group.weekStartsOn);
+  const measure = goal.measure;
+  const range = periodFor(measure, asOf, group.weekStartsOn);
   const chartEnd = asOf < range.end ? asOf : range.end;
-  // Weekly bars: the whole period for month/year/custom; the last 12 weeks for weekly goals.
-  const weeklyFrom = goal.measure.period === 'week' ? addDays(range.start, -77) : range.start;
+  // Weekly bars: the whole period for month/year/custom; the last 12 weeks for weekly goals (not before the
+  // start date: amounts before it are kept but never counted or charted).
+  let weeklyFrom = measure.period === 'week' ? addDays(range.start, -77) : range.start;
+  if (measure.startDate && measure.period !== 'custom' && weeklyFrom < measure.startDate) weeklyFrom = measure.startDate;
   const from = weeklyFrom < range.start ? weeklyFrom : range.start;
-  const entries = await store.listQuantityEntries(groupId, memberId, goalId, from, range.end);
+  const entries = countedEntries(measure, await store.listQuantityEntries(groupId, memberId, goalId, from, range.end));
   const inPeriod = entries.filter((e) => e.localDate >= range.start && e.localDate <= range.end);
+  // First period after a start date: show what was logged before it, marked as not counted.
+  const uncounted =
+    measure.startDate && measure.period !== 'custom' && range.start === measure.startDate
+      ? await store.listQuantityEntries(groupId, memberId, goalId, '0000-01-01', addDays(measure.startDate, -1))
+      : [];
   const progress = quantityProgress(goal.measure, inPeriod, asOf, group.weekStartsOn);
   return {
     ...base,
     progress,
     paceSentence: paceSentence(progress),
     weekly: weeklySeries(entries, weeklyFrom, chartEnd, group.weekStartsOn),
-    monthly: goal.measure.period === 'year' || goal.measure.period === 'custom' ? monthlySeries(inPeriod, range.start, chartEnd) : [],
-    cumulative: cumulativeSeries(goal.measure, inPeriod, asOf, group.weekStartsOn),
-    entries: [...inPeriod].sort((a, b) => b.entryId.localeCompare(a.entryId)),
+    monthly:
+      measure.period === 'year' || measure.period === 'custom'
+        ? monthlySeries(inPeriod, range.start, chartEnd, measure.period === 'year' ? measure.startDate : undefined)
+        : [],
+    cumulative: cumulativeSeries(measure, inPeriod, asOf, group.weekStartsOn),
+    entries: [
+      ...[...inPeriod].sort((a, b) => b.entryId.localeCompare(a.entryId)),
+      ...[...uncounted].sort((a, b) => b.entryId.localeCompare(a.entryId)).map((e) => ({ ...e, counted: false })),
+    ],
   };
 }

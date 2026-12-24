@@ -1,4 +1,6 @@
 import {
+  addMonthsClamped,
+  countedEntries,
   cumulativeSeries,
   monthlySeries,
   paceSentence,
@@ -118,5 +120,84 @@ describe('check-in decisions', () => {
     expect(isDueAt('22:00', '20:00')).toBe(false);
     expect(isDueAt('19:59', '20:00')).toBe(false);
     expect(localTimeInTimezone('America/Chicago', new Date('2026-12-24T02:30:00Z'))).toBe('20:30');
+  });
+});
+
+describe('start date on repeating periods', () => {
+  const year = { unit: 'miles', period: 'year' as const, targetAmount: 1000, startDate: '2027-01-05' };
+  const entries = [
+    { localDate: '2027-01-02', amount: 10 },
+    { localDate: '2027-01-05', amount: 4 },
+    { localDate: '2027-01-06', amount: 6 },
+  ];
+
+  it('a year runs from the start date to the day before its anniversary, then repeats', () => {
+    expect(periodFor(year, '2027-02-01')).toEqual({ start: '2027-01-05', end: '2028-01-04' });
+    expect(periodFor(year, '2028-01-04')).toEqual({ start: '2027-01-05', end: '2028-01-04' });
+    expect(periodFor(year, '2028-01-05')).toEqual({ start: '2028-01-05', end: '2029-01-04' });
+    const p = quantityProgress(year, entries, '2027-01-06');
+    expect(p.total).toBe(10);
+    expect(p.daysTotal).toBe(365);
+    expect(p.daysElapsed).toBe(2);
+  });
+
+  it('a month from Dec 24 ends Jan 23, then Jan 24 – Feb 23', () => {
+    const month = { unit: 'pages', period: 'month' as const, targetAmount: 300, startDate: '2026-12-24' };
+    expect(periodFor(month, '2026-12-24')).toEqual({ start: '2026-12-24', end: '2027-01-23' });
+    expect(periodFor(month, '2027-01-23')).toEqual({ start: '2026-12-24', end: '2027-01-23' });
+    expect(periodFor(month, '2027-01-24')).toEqual({ start: '2027-01-24', end: '2027-02-23' });
+    expect(periodFor(month, '2027-06-30')).toEqual({ start: '2027-06-24', end: '2027-07-23' });
+  });
+
+  it('month-end start days clamp to shorter months', () => {
+    const month = { unit: 'pages', period: 'month' as const, targetAmount: 300, startDate: '2027-01-31' };
+    expect(periodFor(month, '2027-02-10')).toEqual({ start: '2027-01-31', end: '2027-02-27' });
+    expect(periodFor(month, '2027-02-28')).toEqual({ start: '2027-02-28', end: '2027-03-30' });
+    expect(periodFor(month, '2027-03-31')).toEqual({ start: '2027-03-31', end: '2027-04-29' });
+    expect(addMonthsClamped('2028-02-29', 12)).toBe('2029-02-28');
+  });
+
+  it('weeks stay group weeks; the start date only starts the first one late', () => {
+    const week = { unit: 'miles', period: 'week' as const, targetAmount: 20, startDate: '2026-12-24' }; // a Thursday
+    expect(periodFor(week, '2026-12-20')).toEqual({ start: '2026-12-24', end: '2026-12-27' });
+    expect(periodFor(week, '2026-12-26')).toEqual({ start: '2026-12-24', end: '2026-12-27' });
+    expect(periodFor(week, '2026-12-28')).toEqual({ start: '2026-12-28', end: '2027-01-03' });
+  });
+
+  it('before the start date it is not started, pointing at the first period', () => {
+    expect(periodFor(year, '2026-12-24')).toEqual({ start: '2027-01-05', end: '2028-01-04' });
+    const p = quantityProgress(year, [{ localDate: '2026-12-24', amount: 3 }], '2026-12-24');
+    expect(p.status).toBe('not_started');
+    expect(p.total).toBe(0);
+    expect(paceSentence(p)).toContain('starts 2027-01-05');
+  });
+
+  it('charts: group weeks, and months counted from the start date', () => {
+    const counted = countedEntries(year, entries);
+    expect(weeklySeries(counted, '2027-01-05', '2027-01-20').map((w) => [w.start, w.total])).toEqual([
+      ['2027-01-04', 10],
+      ['2027-01-11', 0],
+      ['2027-01-18', 0],
+    ]);
+    expect(monthlySeries(counted, '2027-01-05', '2027-03-10', '2027-01-05').map((m) => [m.start, m.end, m.total])).toEqual([
+      ['2027-01-05', '2027-02-04', 10],
+      ['2027-02-05', '2027-03-04', 0],
+      ['2027-03-05', '2027-04-04', 0],
+    ]);
+  });
+
+  it('countedEntries drops amounts before the start', () => {
+    expect(countedEntries(year, entries).map((e) => e.localDate)).toEqual(['2027-01-05', '2027-01-06']);
+    expect(countedEntries({ ...year, startDate: undefined }, entries)).toHaveLength(3);
+  });
+
+  it('parses an optional start date on repeating periods', () => {
+    expect(parseMeasure({ unit: 'miles', period: 'year', targetAmount: 1000, startDate: '2027-01-05' })).toEqual(year);
+    expect(parseMeasure({ unit: 'miles', period: 'year', targetAmount: 1000, startDate: '' })).toEqual({
+      unit: 'miles',
+      period: 'year',
+      targetAmount: 1000,
+    });
+    expect(() => parseMeasure({ unit: 'miles', period: 'year', targetAmount: 1000, startDate: 'Jan 5' })).toThrow();
   });
 });

@@ -1,4 +1,5 @@
 import {
+  countedEntries,
   addDays,
   adjustedGoalTarget,
   adjustedWeeklyPointTarget,
@@ -312,7 +313,10 @@ export async function getWeekComparison(
       const current = isOpenWeek(weekStart, m, user);
       const weekAmounts = new Map<string, number>();
       for (const g of goals.filter((x) => x.measure)) {
-        const rows = await store.listQuantityEntries(groupId, m.userId, g.goalId, weekStart, addDays(weekStart, 6));
+        const rows = countedEntries(
+          g.measure!,
+          await store.listQuantityEntries(groupId, m.userId, g.goalId, weekStart, addDays(weekStart, 6)),
+        );
         weekAmounts.set(g.goalId, Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100);
       }
       const target = resolveWeeklyPointTarget(

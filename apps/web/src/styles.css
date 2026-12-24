@@ -828,3 +828,15 @@ a {
   font-weight: 400;
   font-size: 0.85rem;
 }
+
+.entry-list li.entry-uncounted { opacity: 0.7; }
+.entry-list li.entry-uncounted strong { font-weight: 500; }
+.entry-divider {
+  grid-column: 1 / -1;
+  margin: 0.5rem 0 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted, #6b7280);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}

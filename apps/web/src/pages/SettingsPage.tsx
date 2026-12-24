@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { shortDate } from '../components/Charts';
 import { useAuth } from '../auth';
 import { InstallHint } from '../components/InstallHint';
 import { deviceTimeZone, localToday, timeZoneOptions } from '../lib/dates';
@@ -61,7 +62,7 @@ function MeasureFields({ value, onChange }: { value?: Measure; onChange: (m?: Me
                   onChange(
                     period === 'custom'
                       ? { ...value, period, startDate: value.startDate ?? `${year}-01-01`, endDate: value.endDate ?? `${year}-12-31` }
-                      : { unit: value.unit, targetAmount: value.targetAmount, period },
+                      : { unit: value.unit, targetAmount: value.targetAmount, period, startDate: value.period === 'custom' ? undefined : value.startDate },
                   );
                 }}
               >
@@ -73,6 +74,18 @@ function MeasureFields({ value, onChange }: { value?: Measure; onChange: (m?: Me
               </select>
             </label>
           </div>
+          {value.period !== 'custom' && (
+            <div className="measure-row">
+              <label>
+                Start counting on <span className="muted">(optional)</span>
+                <input
+                  type="date"
+                  value={value.startDate ?? ''}
+                  onChange={(e) => onChange({ ...value, startDate: e.target.value || undefined })}
+                />
+              </label>
+            </div>
+          )}
           {value.period === 'custom' && (
             <div className="measure-row">
               <label>
@@ -87,11 +100,24 @@ function MeasureFields({ value, onChange }: { value?: Measure; onChange: (m?: Me
           )}
           <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
             Checking this goal off asks how many {value.unit || 'units'}. Your group can see the totals.
+            {value.period !== 'custom' && value.startDate ? ` ${startDateNote(value.period, value.startDate)}` : ''}
           </p>
         </>
       )}
     </div>
   );
+}
+
+/** What a start date does, in words: "Each year runs Jan 5 – Jan 4 and starts over. …" */
+function startDateNote(period: Measure['period'], startDate: string): string {
+  const before = 'Amounts logged before it are kept but not counted.';
+  if (period === 'week') return `Counting starts ${shortDate(startDate)}; weeks follow your group's week. ${before}`;
+  const [y, m, d] = startDate.split('-').map(Number);
+  const next = new Date(Date.UTC(y!, m! - 1 + (period === 'month' ? 1 : 12), 1));
+  const last = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+  next.setUTCDate(Math.min(d!, last) - 1);
+  const end = next.toISOString().slice(0, 10);
+  return `Each ${period} runs ${shortDate(startDate)} – ${shortDate(end)} and then starts over. ${before}`;
 }
 
 export function SettingsPage() {

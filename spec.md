@@ -223,6 +223,15 @@ A goal may optionally track an amount toward a long-term target: `measure = {uni
 startDate?, endDate?}` with `period` one of `week`, `month`, `year`, or `custom` (explicit start/end, at most 10
 years). One target per goal. Goals without a measure (e.g. "no food after dinner") are unchanged.
 
+A weekly, monthly or yearly measure may have a `startDate` ("start counting on"). Amounts logged before it are
+kept (and still check their day off) but are not counted, charted or paced; the goal page lists them as "not
+counted". Before the start date the goal shows "starts <date>".
+- Month and year periods roll from the start date and repeat: a year from Jan 5 runs to Jan 4, a month from
+  Dec 24 runs to Jan 23, then Jan 24 – Feb 23. A start day a month lacks clamps to its last day (from Jan 31: Feb
+  28, then Mar 31). The year goal's month chart uses the same months.
+- Weeks stay the group's weeks (as on the Week page); counting simply starts on the start date, so the first
+  week may be short.
+
 - Logging an amount (> 0, ≤ 100,000, two decimals) also checks the day off; points are still one per day. Several
   entries per day are allowed and summed. Removing the check-off removes that day's amounts; deleting an amount
   keeps the check-off. Marking a day Away removes that day's amounts.

@@ -16,6 +16,7 @@ import {
   goalKey,
   isGoalActiveOnDate,
   paceSentence,
+  countedEntries,
   periodFor,
   quantityProgress,
   requireAmount,
@@ -187,7 +188,10 @@ export async function progress(store: Store, userId: string, key: string, datePa
   const { group, goal } = measured;
   const range = periodFor(goal.measure!, date, group.weekStartsOn);
   const from = addDays(weekStartDate(date, group.weekStartsOn), -49);
-  const entries = await store.listQuantityEntries(group.groupId, userId, goal.goalId, from < range.start ? from : range.start, range.end);
+  const entries = countedEntries(
+    goal.measure!,
+    await store.listQuantityEntries(group.groupId, userId, goal.goalId, from < range.start ? from : range.start, range.end),
+  );
   const p = quantityProgress(goal.measure!, entries.filter((e) => e.localDate >= range.start), date, group.weekStartsOn);
   return {
     key: goalKey(key),
@@ -364,7 +368,10 @@ export async function recap(store: Store, userId: string, dateParam?: unknown) {
       if (!isGoalActiveOnDate(goal, weekStart) && !g.completedDays) continue;
       let line = `• ${g.name}: ${g.completedDays}/${g.targetDays} days`;
       if (goal.measure) {
-        const rows = await store.listQuantityEntries(group.groupId, userId, goal.goalId, weekStart, addDays(weekStart, 6));
+        const rows = countedEntries(
+          goal.measure,
+          await store.listQuantityEntries(group.groupId, userId, goal.goalId, weekStart, addDays(weekStart, 6)),
+        );
         const total = Math.round(rows.reduce((a, r) => a + r.amount, 0) * 10) / 10;
         const range = periodFor(goal.measure, addDays(weekStart, 6), group.weekStartsOn);
         const inPeriod = await store.listQuantityEntries(group.groupId, userId, goal.goalId, range.start, range.end);

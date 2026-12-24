@@ -40,6 +40,8 @@ interface Entry {
   amount: number;
   note?: string;
   source?: string;
+  /** false = before the goal's start date: kept, not counted. */
+  counted?: boolean;
 }
 
 interface GoalDetail {
@@ -65,7 +67,11 @@ const STATUS: Record<Progress['status'], { label: string; icon: string; cls: str
 };
 
 export function periodName(m: Measure): string {
-  return m.period === 'custom' ? `${m.startDate} – ${m.endDate}` : `per ${m.period}`;
+  if (m.period === 'custom') return `${m.startDate} – ${m.endDate}`;
+  if (!m.startDate) return `per ${m.period}`;
+  return m.period === 'week'
+    ? `per week, counting from ${shortDate(m.startDate)}`
+    : `per ${m.period}, rolling from ${shortDate(m.startDate)}`;
 }
 
 export function GoalPage() {
@@ -223,8 +229,11 @@ export function GoalPage() {
               <p className="muted" style={{ margin: 0 }}>Nothing logged this period yet.</p>
             ) : (
               <ul className="entry-list">
-                {(showAll ? data.entries : data.entries.slice(0, 15)).map((e) => (
-                  <li key={e.entryId}>
+                {(showAll ? data.entries : data.entries.slice(0, 15)).map((e, i, shown) => (
+                  <li key={e.entryId} className={e.counted === false ? 'entry-uncounted' : undefined}>
+                    {e.counted === false && shown[i - 1]?.counted !== false && (
+                      <span className="entry-divider">Before {shortDate(goal.measure!.startDate!)} · not counted</span>
+                    )}
                     <span>{shortDate(e.localDate)}</span>
                     {editing === e.entryId ? (
                       <span className="entry-edit">
